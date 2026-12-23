@@ -1,0 +1,767 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  COSMETICS_CATALOG,
+  DEFAULT_EQUIPPED,
+  EXPANSIONS_CATALOG,
+  getCosmeticById,
+} from "@/data/cosmetics";
+import { STARTER_DECKS } from "@/data/starterDecks";
+import { chillMusic } from "@/lib/audio";
+import { generateShortCode } from "@/lib/seededRandom";
+import {
+  createDefaultProfile,
+  fetchCloudDecks,
+  loadActiveDeckId,
+  loadCurrentUsername,
+  loadCustomDecks,
+  loadLocalUsers,
+  saveActiveDeckId,
+  saveCurrentUsername,
+  saveCustomDecks,
+  saveLocalUsers,
+  syncDeckToSupabase,
+  syncProfileToSupabase,
+} from "@/lib/storage";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import {
+  ArcadeSettings,
+  ClassRoom,
+  CosmeticCategory,
+  CosmeticItem,
+  QuestionDeck,
+  UserProfile,
+  UserRole,
+} from "@/types";
+
+const SETTINGS_KEY = "entous_arcade_settings_v1";
+const CLASSROOMS_KEY = "entous_arcade_classrooms_v1";
+const ACTIVE_CLASSROOM_KEY = "entous_arcade_active_classroom_v1";
+const TEACHER_TREASURY_KEY = "entous_arcade_teacher_treasury_v1";
+
+const DEFAULT_SETTINGS: ArcadeSettings = {
+  musicEnabled: true,
+  musicVolume: 0.45,
+  readAloud: false,
+  translateLanguage: "en",
+};
+
+function normalizeProfile(p: Partial<UserProfile>, fallbackKey: string): UserProfile {
+  return {
+    id: p.id || `local-${fallbackKey}`,
+    username: (p.username || fallbackKey).toLowerCase().trim(),
+    displayName: p.displayName || fallbackKey,
+    role: p.role || "student",
+    tryckPoints: typeof p.tryckPoints === "number" ? p.tryckPoints : 100,
+    totalCorrect: p.totalCorrect || 0,
+    totalAnswered: p.totalAnswered || 0,
+    gamesWon: p.gamesWon || 0,
+    unlockedCosmetics: Array.isArray(p.unlockedCosmetics)
+      ? p.unlockedCosmetics
+      : ["cards-classic", "bg-classic", "chess-classic"],
+    unlockedExpansions: Array.isArray(p.unlockedExpansions)
+      ? p.unlockedExpansions
+      : [],
+    cardDecksOwned: typeof p.cardDecksOwned === "number" ? p.cardDecksOwned : 1,
+    equipped: {
+      ...DEFAULT_EQUIPPED,
+      ...(p.equipped || {}),
+    },
+  };
+}
+
+interface ArcadeContextValue {
+  user: UserProfile | null;
+  isHydrated: boolean;
+  isCloudEnabled: boolean;
+  decks: QuestionDeck[];
+  activeDeck: QuestionDeck;
+  setActiveDeckId: (deckId: string) => void;
+  selectDeckByCode: (code: string) => QuestionDeck | null;
+  signIn: (username: string, displayName: string, role: UserRole) => void;
+  signOut: () => void;
+  awardTryckPoints: (
+    points: number,
+    stats?: { answered?: number; correct?: number; won?: boolean }
+  ) => void;
+  buyCosmetic: (cosmeticId: string) => { ok: boolean; message: string };
+  equipCosmetic: (cosmeticId: string) => void;
+  getEquippedCosmetic: (category: CosmeticCategory) => CosmeticItem;
+  buyExpansion: (expansionId: string) => { ok: boolean; message: string };
+  hasExpansion: (expansionId: string) => boolean;
+  teacherTreasury: number;
+  donateToTeacher: (amount: number) => { ok: boolean; message: string };
+  claimTeacherTreasury: () => { ok: boolean; message: string };
+  classRooms: ClassRoom[];
+  activeClassRoom: ClassRoom | null;
+  createClassRoom: (opts: {
+    deckId: string;
+    forcedGameId: string;
+    teacherPlaying: boolean;
+    winRewardPoints?: number;
+  }) => ClassRoom;
+  joinClassRoom: (code: string) => ClassRoom | null;
+  leaveClassRoom: () => void;
+  recordClassRoomPoints: (deltaPoints: number, correctDelta?: number) => void;
+  endClassRoom: (code: string) => { ok: boolean; winnerName?: string };
+  saveDeck: (deck: QuestionDeck) => void;
+  deleteDeck: (deckId: string) => void;
+  openAuthModal: () => void;
+  isAuthModalOpen: boolean;
+  closeAuthModal: () => void;
+  settings: ArcadeSettings;
+  updateSettings: (patch: Partial<ArcadeSettings>) => void;
+  isSettingsOpen: boolean;
+  openSettings: () => void;
+  closeSettings: () => void;
+}
+
+const ArcadeContext = createContext<ArcadeContextValue | null>(null);
+
+export function ArcadeProvider({ children }: { children: React.ReactNode }) {
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [usersMap, setUsersMap] = useState<Record<string, UserProfile>>({});
+  const [currentUsername, setCurrentUsername] = useState<string | null>(null);
+  const [customDecks, setCustomDecks] = useState<QuestionDeck[]>([]);
+  const [activeDeckId, setActiveDeckIdState] = useState<string>(
+    STARTER_DECKS[0].id
+  );
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<ArcadeSettings>(DEFAULT_SETTINGS);
+  const [classRooms, setClassRooms] = useState<ClassRoom[]>([]);
+  const [activeClassRoomCode, setActiveClassRoomCode] = useState<string | null>(
+    null
+  );
+  const [teacherTreasury, setTeacherTreasury] = useState<number>(0);
+
+  useEffect(() => {
+    const rawUsers = loadLocalUsers();
+    const normalizedUsers: Record<string, UserProfile> = {};
+    for (const [k, v] of Object.entries(rawUsers)) {
+      normalizedUsers[k] = normalizeProfile(v, k);
+    }
+
+    const loadedCurrent = loadCurrentUsername();
+    const loadedCustom = loadCustomDecks();
+    const loadedActiveId = loadActiveDeckId();
+
+    try {
+      const rawSettings = window.localStorage.getItem(SETTINGS_KEY);
+      if (rawSettings) {
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...(JSON.parse(rawSettings) as Partial<ArcadeSettings>),
+        });
+      }
+      const rawRooms = window.localStorage.getItem(CLASSROOMS_KEY);
+      if (rawRooms) setClassRooms(JSON.parse(rawRooms) as ClassRoom[]);
+      const rawActiveRoom = window.localStorage.getItem(ACTIVE_CLASSROOM_KEY);
+      if (rawActiveRoom) setActiveClassRoomCode(rawActiveRoom);
+      const rawTreasury = window.localStorage.getItem(TEACHER_TREASURY_KEY);
+      if (rawTreasury) setTeacherTreasury(Number(rawTreasury) || 0);
+    } catch {
+      // ignore
+    }
+
+    setUsersMap(normalizedUsers);
+    setCurrentUsername(loadedCurrent);
+    setCustomDecks(loadedCustom);
+    setActiveDeckIdState(loadedActiveId);
+    setIsHydrated(true);
+
+    if (isSupabaseConfigured) {
+      fetchCloudDecks().then((cloud) => {
+        if (cloud.length > 0) {
+          setCustomDecks((prev) => {
+            const byId = new Map<string, QuestionDeck>();
+            for (const d of prev) byId.set(d.id, d);
+            for (const d of cloud) byId.set(d.id, d);
+            const merged = Array.from(byId.values());
+            saveCustomDecks(merged);
+            return merged;
+          });
+        }
+      });
+    }
+  }, []);
+
+  // Sync chill background music
+  useEffect(() => {
+    if (!isHydrated) return;
+    chillMusic.setVolume(settings.musicVolume);
+    if (!settings.musicEnabled) {
+      chillMusic.stop();
+      return;
+    }
+    const unlockAndStart = () => {
+      if (settings.musicEnabled) {
+        chillMusic.start(settings.musicVolume);
+      }
+    };
+    window.addEventListener("pointerdown", unlockAndStart, { once: true });
+    window.addEventListener("keydown", unlockAndStart, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlockAndStart);
+      window.removeEventListener("keydown", unlockAndStart);
+    };
+  }, [isHydrated, settings.musicEnabled, settings.musicVolume]);
+
+  const updateSettings = useCallback((patch: Partial<ArcadeSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      if (patch.musicEnabled === true) chillMusic.start(next.musicVolume);
+      else if (patch.musicEnabled === false) chillMusic.stop();
+      if (typeof patch.musicVolume === "number")
+        chillMusic.setVolume(patch.musicVolume);
+      return next;
+    });
+  }, []);
+
+  const user = useMemo(() => {
+    if (!currentUsername) return null;
+    return usersMap[currentUsername] || null;
+  }, [currentUsername, usersMap]);
+
+  const decks = useMemo(() => {
+    const byId = new Map<string, QuestionDeck>();
+    for (const d of STARTER_DECKS) byId.set(d.id, d);
+    for (const d of customDecks) byId.set(d.id, d);
+    return Array.from(byId.values());
+  }, [customDecks]);
+
+  const activeDeck = useMemo(() => {
+    return decks.find((d) => d.id === activeDeckId) || STARTER_DECKS[0];
+  }, [decks, activeDeckId]);
+
+  const activeClassRoom = useMemo(() => {
+    if (!activeClassRoomCode) return null;
+    return classRooms.find((r) => r.code === activeClassRoomCode) || null;
+  }, [classRooms, activeClassRoomCode]);
+
+  const persistRooms = useCallback((rooms: ClassRoom[]) => {
+    try {
+      window.localStorage.setItem(CLASSROOMS_KEY, JSON.stringify(rooms));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  /** Functional updater prevents stale closures from EVER overwriting saved Tryck Points! */
+  const mutateCurrentUser = useCallback(
+    (updater: (current: UserProfile) => UserProfile) => {
+      const uname = currentUsername || loadCurrentUsername();
+      if (!uname) return;
+      setUsersMap((prev) => {
+        const base = prev[uname] || loadLocalUsers()[uname];
+        if (!base) return prev;
+        const updated = updater(normalizeProfile(base, uname));
+        const next = { ...prev, [uname]: updated };
+        saveLocalUsers(next);
+        syncProfileToSupabase(updated);
+        return next;
+      });
+    },
+    [currentUsername]
+  );
+
+  const signIn = useCallback(
+    (username: string, displayName: string, role: UserRole) => {
+      const key = username.toLowerCase().trim();
+      if (!key) return;
+      setUsersMap((prev) => {
+        const stored = prev[key] || loadLocalUsers()[key];
+        const profile: UserProfile = stored
+          ? normalizeProfile(
+              {
+                ...stored,
+                displayName: displayName.trim() || stored.displayName,
+                role,
+              },
+              key
+            )
+          : createDefaultProfile(key, displayName || username, role);
+        const next = { ...prev, [key]: profile };
+        saveLocalUsers(next);
+        syncProfileToSupabase(profile);
+        return next;
+      });
+      setCurrentUsername(key);
+      saveCurrentUsername(key);
+      setIsAuthModalOpen(false);
+    },
+    []
+  );
+
+  const signOut = useCallback(() => {
+    setCurrentUsername(null);
+    saveCurrentUsername(null);
+  }, []);
+
+  const setActiveDeckId = useCallback((deckId: string) => {
+    setActiveDeckIdState(deckId);
+    saveActiveDeckId(deckId);
+  }, []);
+
+  const selectDeckByCode = useCallback(
+    (code: string) => {
+      const normalized = code.trim().toUpperCase();
+      const found = decks.find((d) => d.code.toUpperCase() === normalized);
+      if (found) {
+        setActiveDeckId(found.id);
+        return found;
+      }
+      return null;
+    },
+    [decks, setActiveDeckId]
+  );
+
+  const awardTryckPoints = useCallback(
+    (
+      points: number,
+      stats?: { answered?: number; correct?: number; won?: boolean }
+    ) => {
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        tryckPoints: Math.max(0, cur.tryckPoints + points),
+        totalAnswered: cur.totalAnswered + (stats?.answered || 0),
+        totalCorrect: cur.totalCorrect + (stats?.correct || 0),
+        gamesWon: cur.gamesWon + (stats?.won ? 1 : 0),
+      }));
+
+      // Also update score in active Classroom Room if joined!
+      if (activeClassRoomCode && (points > 0 || (stats?.correct || 0) > 0)) {
+        const uname = currentUsername || loadCurrentUsername();
+        if (!uname) return;
+        setClassRooms((prev) => {
+          const next = prev.map((room) => {
+            if (room.code !== activeClassRoomCode || room.status !== "active")
+              return room;
+            const participants = room.participants.map((p) =>
+              p.username === uname
+                ? {
+                    ...p,
+                    score: p.score + Math.max(0, points),
+                    correctCount: p.correctCount + (stats?.correct || 0),
+                  }
+                : p
+            );
+            return { ...room, participants };
+          });
+          persistRooms(next);
+          return next;
+        });
+      }
+    },
+    [mutateCurrentUser, activeClassRoomCode, currentUsername, persistRooms]
+  );
+
+  const buyCosmetic = useCallback(
+    (cosmeticId: string) => {
+      if (!user) {
+        setIsAuthModalOpen(true);
+        return { ok: false, message: "Sign in first to unlock cosmetics!" };
+      }
+      const item = COSMETICS_CATALOG.find((c) => c.id === cosmeticId);
+      if (!item) return { ok: false, message: "Item not found." };
+      if (user.unlockedCosmetics.includes(cosmeticId)) {
+        return { ok: true, message: "Already unlocked!" };
+      }
+      if (user.tryckPoints < item.price) {
+        return {
+          ok: false,
+          message: `Need ${item.price - user.tryckPoints} more Tryck Points!`,
+        };
+      }
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        tryckPoints: cur.tryckPoints - item.price,
+        unlockedCosmetics: cur.unlockedCosmetics.includes(cosmeticId)
+          ? cur.unlockedCosmetics
+          : [...cur.unlockedCosmetics, cosmeticId],
+        equipped: {
+          ...cur.equipped,
+          [item.category]: cosmeticId,
+        },
+      }));
+      return { ok: true, message: `Unlocked & equipped ${item.name}!` };
+    },
+    [user, mutateCurrentUser]
+  );
+
+  const equipCosmetic = useCallback(
+    (cosmeticId: string) => {
+      const item = COSMETICS_CATALOG.find((c) => c.id === cosmeticId);
+      if (!item) return;
+      mutateCurrentUser((cur) => {
+        if (!cur.unlockedCosmetics.includes(cosmeticId)) return cur;
+        return {
+          ...cur,
+          equipped: {
+            ...cur.equipped,
+            [item.category]: cosmeticId,
+          },
+        };
+      });
+    },
+    [mutateCurrentUser]
+  );
+
+  const getEquippedCosmetic = useCallback(
+    (category: CosmeticCategory): CosmeticItem => {
+      const id = user?.equipped?.[category];
+      if (id) return getCosmeticById(id);
+      return (
+        COSMETICS_CATALOG.find((c) => c.category === category && c.price === 0) ||
+        COSMETICS_CATALOG[0]
+      );
+    },
+    [user]
+  );
+
+  const buyExpansion = useCallback(
+    (expansionId: string) => {
+      if (!user) {
+        setIsAuthModalOpen(true);
+        return { ok: false, message: "Sign in first to buy expansions!" };
+      }
+      const exp = EXPANSIONS_CATALOG.find((e) => e.id === expansionId);
+      if (!exp) return { ok: false, message: "Expansion not found." };
+      if (!exp.stackable && user.unlockedExpansions.includes(expansionId)) {
+        return { ok: true, message: "Already unlocked!" };
+      }
+      if (user.tryckPoints < exp.price) {
+        return {
+          ok: false,
+          message: `Need ${exp.price - user.tryckPoints} more Tryck Points!`,
+        };
+      }
+
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        tryckPoints: cur.tryckPoints - exp.price,
+        cardDecksOwned:
+          expansionId === "extra-card-deck"
+            ? cur.cardDecksOwned + 1
+            : cur.cardDecksOwned,
+        unlockedExpansions: cur.unlockedExpansions.includes(expansionId)
+          ? cur.unlockedExpansions
+          : [...cur.unlockedExpansions, expansionId],
+      }));
+
+      if (expansionId === "extra-card-deck") {
+        const nextDecks = user.cardDecksOwned + 1;
+        return {
+          ok: true,
+          message: `Bought Deck #${nextDecks}! Canasta & Tic unlocked, and Go Fish / Tic now support up to ${nextDecks * 2 + 2} players!`,
+        };
+      }
+      return { ok: true, message: `Unlocked ${exp.name}!` };
+    },
+    [user, mutateCurrentUser]
+  );
+
+  const hasExpansion = useCallback(
+    (expansionId: string) => {
+      if (user?.role === "teacher") return true;
+      return Boolean(user?.unlockedExpansions.includes(expansionId));
+    },
+    [user]
+  );
+
+  const donateToTeacher = useCallback(
+    (amount: number) => {
+      if (!user) {
+        setIsAuthModalOpen(true);
+        return { ok: false, message: "Sign in first to donate!" };
+      }
+      if (amount <= 0 || user.tryckPoints < amount) {
+        return { ok: false, message: "Not enough Tryck Points to donate." };
+      }
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        tryckPoints: cur.tryckPoints - amount,
+      }));
+      setTeacherTreasury((prev) => {
+        const next = prev + amount;
+        try {
+          window.localStorage.setItem(TEACHER_TREASURY_KEY, String(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return {
+        ok: true,
+        message: `Donated ${amount} Tryck Points to Mr. Entous's Class Treasury!`,
+      };
+    },
+    [user, mutateCurrentUser]
+  );
+
+  const claimTeacherTreasury = useCallback(() => {
+    if (!user || user.role !== "teacher") {
+      return { ok: false, message: "Only a signed-in Teacher can claim the treasury." };
+    }
+    if (teacherTreasury <= 0) {
+      return { ok: false, message: "No donated Tryck Points in the treasury yet." };
+    }
+    const amt = teacherTreasury;
+    mutateCurrentUser((cur) => ({
+      ...cur,
+      tryckPoints: cur.tryckPoints + amt,
+    }));
+    setTeacherTreasury(0);
+    try {
+      window.localStorage.setItem(TEACHER_TREASURY_KEY, "0");
+    } catch {
+      // ignore
+    }
+    return { ok: true, message: `Claimed ${amt} donated Tryck Points!` };
+  }, [user, teacherTreasury, mutateCurrentUser]);
+
+  const createClassRoom = useCallback(
+    (opts: {
+      deckId: string;
+      forcedGameId: string;
+      teacherPlaying: boolean;
+      winRewardPoints?: number;
+    }): ClassRoom => {
+      const code = generateShortCode("CLS");
+      const hostName = user?.displayName || "Mr. Entous";
+      const hostUsername = user?.username || "mrentous";
+      const room: ClassRoom = {
+        code,
+        hostUsername,
+        hostName,
+        deckId: opts.deckId,
+        forcedGameId: opts.forcedGameId,
+        teacherPlaying: opts.teacherPlaying,
+        status: "active",
+        winRewardPoints: opts.winRewardPoints ?? 75,
+        participants: opts.teacherPlaying
+          ? [
+              {
+                username: hostUsername,
+                displayName: hostName,
+                role: "teacher",
+                score: 0,
+                correctCount: 0,
+              },
+            ]
+          : [],
+        createdAt: new Date().toISOString(),
+      };
+      setClassRooms((prev) => {
+        const next = [room, ...prev];
+        persistRooms(next);
+        return next;
+      });
+      setActiveClassRoomCode(code);
+      window.localStorage.setItem(ACTIVE_CLASSROOM_KEY, code);
+      setActiveDeckId(opts.deckId);
+      return room;
+    },
+    [user, persistRooms, setActiveDeckId]
+  );
+
+  const joinClassRoom = useCallback(
+    (code: string): ClassRoom | null => {
+      const norm = code.trim().toUpperCase();
+      const found = classRooms.find((r) => r.code.toUpperCase() === norm);
+      if (!found || found.status !== "active") return null;
+
+      const uname = user?.username || "guest";
+      const dname = user?.displayName || "Student";
+      setClassRooms((prev) => {
+        const next = prev.map((r) => {
+          if (r.code !== found.code) return r;
+          if (r.participants.some((p) => p.username === uname)) return r;
+          return {
+            ...r,
+            participants: [
+              ...r.participants,
+              {
+                username: uname,
+                displayName: dname,
+                role: user?.role || "student",
+                score: 0,
+                correctCount: 0,
+              },
+            ],
+          };
+        });
+        persistRooms(next);
+        return next;
+      });
+      setActiveClassRoomCode(found.code);
+      window.localStorage.setItem(ACTIVE_CLASSROOM_KEY, found.code);
+      setActiveDeckId(found.deckId);
+      return found;
+    },
+    [classRooms, user, persistRooms, setActiveDeckId]
+  );
+
+  const leaveClassRoom = useCallback(() => {
+    setActiveClassRoomCode(null);
+    window.localStorage.removeItem(ACTIVE_CLASSROOM_KEY);
+  }, []);
+
+  const recordClassRoomPoints = useCallback(
+    (deltaPoints: number, correctDelta = 0) => {
+      if (!activeClassRoomCode) return;
+      const uname = user?.username || "guest";
+      setClassRooms((prev) => {
+        const next = prev.map((r) => {
+          if (r.code !== activeClassRoomCode || r.status !== "active") return r;
+          return {
+            ...r,
+            participants: r.participants.map((p) =>
+              p.username === uname
+                ? {
+                    ...p,
+                    score: p.score + deltaPoints,
+                    correctCount: p.correctCount + correctDelta,
+                  }
+                : p
+            ),
+          };
+        });
+        persistRooms(next);
+        return next;
+      });
+    },
+    [activeClassRoomCode, user, persistRooms]
+  );
+
+  const endClassRoom = useCallback(
+    (code: string) => {
+      const target = classRooms.find((r) => r.code === code);
+      if (!target || target.status === "ended") return { ok: false };
+
+      const sorted = [...target.participants].sort((a, b) => b.score - a.score);
+      const winner = sorted[0];
+
+      // Award Tryck Points to the current winner!
+      if (winner) {
+        setUsersMap((prev) => {
+          const existing = prev[winner.username] || loadLocalUsers()[winner.username];
+          if (!existing) return prev;
+          const updated: UserProfile = {
+            ...normalizeProfile(existing, winner.username),
+            tryckPoints: existing.tryckPoints + target.winRewardPoints,
+            gamesWon: existing.gamesWon + 1,
+          };
+          const next = { ...prev, [winner.username]: updated };
+          saveLocalUsers(next);
+          syncProfileToSupabase(updated);
+          return next;
+        });
+      }
+
+      setClassRooms((prev) => {
+        const next = prev.map((r) =>
+          r.code === code
+            ? {
+                ...r,
+                status: "ended" as const,
+                winnerName: winner?.displayName || "No players",
+              }
+            : r
+        );
+        persistRooms(next);
+        return next;
+      });
+
+      return { ok: true, winnerName: winner?.displayName };
+    },
+    [classRooms, persistRooms]
+  );
+
+  const saveDeck = useCallback((deck: QuestionDeck) => {
+    setCustomDecks((prev) => {
+      const filtered = prev.filter((d) => d.id !== deck.id);
+      const next = [deck, ...filtered];
+      saveCustomDecks(next);
+      return next;
+    });
+    syncDeckToSupabase(deck);
+  }, []);
+
+  const deleteDeck = useCallback(
+    (deckId: string) => {
+      setCustomDecks((prev) => {
+        const next = prev.filter((d) => d.id !== deckId);
+        saveCustomDecks(next);
+        return next;
+      });
+      if (activeDeckId === deckId) {
+        setActiveDeckId(STARTER_DECKS[0].id);
+      }
+    },
+    [activeDeckId, setActiveDeckId]
+  );
+
+  return (
+    <ArcadeContext.Provider
+      value={{
+        user,
+        isHydrated,
+        isCloudEnabled: isSupabaseConfigured,
+        decks,
+        activeDeck,
+        setActiveDeckId,
+        selectDeckByCode,
+        signIn,
+        signOut,
+        awardTryckPoints,
+        buyCosmetic,
+        equipCosmetic,
+        getEquippedCosmetic,
+        buyExpansion,
+        hasExpansion,
+        teacherTreasury,
+        donateToTeacher,
+        claimTeacherTreasury,
+        classRooms,
+        activeClassRoom,
+        createClassRoom,
+        joinClassRoom,
+        leaveClassRoom,
+        recordClassRoomPoints,
+        endClassRoom,
+        saveDeck,
+        deleteDeck,
+        openAuthModal: () => setIsAuthModalOpen(true),
+        isAuthModalOpen,
+        closeAuthModal: () => setIsAuthModalOpen(false),
+        settings,
+        updateSettings,
+        isSettingsOpen,
+        openSettings: () => setIsSettingsOpen(true),
+        closeSettings: () => setIsSettingsOpen(false),
+      }}
+    >
+      {children}
+    </ArcadeContext.Provider>
+  );
+}
+
+export function useArcade() {
+  const ctx = useContext(ArcadeContext);
+  if (!ctx) throw new Error("useArcade must be used within ArcadeProvider");
+  return ctx;
+}

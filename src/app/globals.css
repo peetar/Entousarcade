@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #130b2e;
+    background-image: radial-gradient(
+      circle at 20% 0%,
+      #3b1d7a 0%,
+      #1e1145 42%,
+      #0e0824 100%
+    );
+    background-attachment: fixed;
+    color: #f1f5f9;
+    min-height: 100vh;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Modern Web Guidance: Native <dialog> scroll containment & backdrop styling */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  max-width: min(94vw, 40rem);
+  max-height: 90dvh;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f1f5f9;
+}
+
+dialog::backdrop {
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.7);
+}
+
+/* Smooth Card Play & Trick-Collect Animations */
+@keyframes cardFlyInBottom {
+  from {
+    opacity: 0;
+    transform: translateY(34px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardFlyInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-44px) rotate(-8deg) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes cardFlyInTop {
+  from {
+    opacity: 0;
+    transform: translateY(-34px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardFlyInRight {
+  from {
+    opacity: 0;
+    transform: translateX(44px) rotate(8deg) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes cardCollectSweep {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--collect-x, 0px), var(--collect-y, -30px)) scale(0.55);
+  }
+}
+
+.anim-card-bottom {
+  animation: cardFlyInBottom 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-card-left {
+  animation: cardFlyInLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-card-top {
+  animation: cardFlyInTop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-card-right {
+  animation: cardFlyInRight 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-card-collect {
+  animation: cardCollectSweep 0.45s ease-in forwards;
+}
