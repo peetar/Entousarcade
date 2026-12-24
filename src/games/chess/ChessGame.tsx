@@ -21,6 +21,7 @@ export function ChessGame({ controls, resetSignal }: ChessGameProps) {
   const boardTheme = getEquippedCosmetic("chess");
 
   const [fen, setFen] = useState(() => new Chess().fen());
+  const [fenHistory, setFenHistory] = useState<string[]>([]);
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
   const [statusMsg, setStatusMsg] = useState("White's turn — select a piece to move.");
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
@@ -40,6 +41,7 @@ export function ChessGame({ controls, resetSignal }: ChessGameProps) {
 
   useEffect(() => {
     setFen(new Chess().fen());
+    setFenHistory([]);
     setSelectedSq(null);
     setLastMove(null);
     setStatusMsg("White's turn — select a piece to move.");
@@ -181,6 +183,7 @@ export function ChessGame({ controls, resetSignal }: ChessGameProps) {
         const next = new Chess(fen);
         const move = next.move({ from: fromSq, to: sq, promotion: "q" });
         if (!move) return;
+        setFenHistory((prev) => [...prev, fen]);
         setFen(next.fen());
         setLastMove({ from: move.from, to: move.to });
         setStatusMsg(
@@ -237,9 +240,33 @@ export function ChessGame({ controls, resetSignal }: ChessGameProps) {
       <div className="flex flex-col items-center gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
         <div className="flex w-full max-w-lg flex-wrap items-center justify-between gap-2 text-sm">
           <span className="font-bold text-white">{statusMsg}</span>
-          <span className="rounded-lg bg-slate-950 px-3 py-1 text-xs font-bold text-indigo-300">
-            Turn: {chess.turn() === "w" ? "White ♔" : "Black ♚"}
-          </span>
+          <div className="flex items-center gap-2">
+            {fenHistory.length > 0 && controls.playMode !== "online" && (
+              <button
+                type="button"
+                onClick={() => {
+                  controls.requestForcedQuestion("Undo Last Chess Move", (res) => {
+                    if (!res.correct) {
+                      setStatusMsg("Missed question — Undo cancelled!");
+                      return;
+                    }
+                    const prevFen = fenHistory[fenHistory.length - 1];
+                    setFenHistory((h) => h.slice(0, -1));
+                    setFen(prevFen);
+                    setSelectedSq(null);
+                    setLastMove(null);
+                    setStatusMsg("↩️ Undid your last move!");
+                  });
+                }}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+              >
+                ↩️ Undo (1 Q)
+              </button>
+            )}
+            <span className="rounded-lg bg-slate-950 px-3 py-1 text-xs font-bold text-indigo-300">
+              Turn: {chess.turn() === "w" ? "White ♔" : "Black ♚"}
+            </span>
+          </div>
         </div>
 
         {/* 8x8 Board */}

@@ -29,6 +29,7 @@ interface QuestionGateProps {
   educationalMode?: EducationalMode;
   streak?: number;
   onComplete: (result: QuestionResult) => void;
+  onCancel?: () => void;
 }
 
 function pickRandomQuestion(deck: QuestionDeck, excludeId?: string): Question {
@@ -58,6 +59,7 @@ export function QuestionGate({
   educationalMode = "turn_gate",
   streak = 0,
   onComplete,
+  onCancel,
 }: QuestionGateProps) {
   const { settings } = useArcade();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -329,8 +331,11 @@ export function QuestionGate({
       ref={dialogRef}
       aria-labelledby="qgate-title"
       onCancel={(e) => {
-        // Mandatory turn-gate: prevent dismissing without answering
         e.preventDefault();
+        if (!feedback && onCancel) {
+          stopSpeaking();
+          onCancel();
+        }
       }}
       className="w-full"
     >
@@ -356,6 +361,18 @@ export function QuestionGate({
             <span className="rounded-lg bg-indigo-500/20 px-2.5 py-1 font-semibold text-indigo-300">
               {ruleLabel}
             </span>
+            {!feedback && onCancel && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  onCancel();
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-bold text-slate-300 transition hover:border-amber-400 hover:text-amber-200"
+              >
+                ← Cancel Move
+              </button>
+            )}
           </div>
         </div>
 

@@ -205,12 +205,14 @@ export function Connect4Game({
   resetSignal: number;
 }) {
   const [board, setBoard] = useState<Cell[][]>(() => createBoard());
+  const [boardHistory, setBoardHistory] = useState<Cell[][][]>([]);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [status, setStatus] = useState<"playing" | "finished">("playing");
   const [msg, setMsg] = useState("Red's turn! Click a column to drop a disc.");
 
   useEffect(() => {
     setBoard(createBoard());
+    setBoardHistory([]);
     setTurn(1);
     setStatus("playing");
     setMsg("Red's turn! Click a column to drop a disc.");
@@ -253,6 +255,7 @@ export function Connect4Game({
       }
       const next = dropInCol(board, col, turn);
       if (!next) return;
+      setBoardHistory((prev) => [...prev, board]);
       setBoard(next);
       const w = checkWinner(next);
       if (w !== 0) {
@@ -275,7 +278,30 @@ export function Connect4Game({
 
   return (
     <div className="flex flex-col items-center gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
-      <p className="text-sm font-black text-white">{msg}</p>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <p className="text-sm font-black text-white">{msg}</p>
+        {boardHistory.length > 0 && status === "playing" && (
+          <button
+            type="button"
+            onClick={() => {
+              controls.requestForcedQuestion("Undo Connect 4 Move", (res) => {
+                if (!res.correct) {
+                  setMsg("Missed question — Undo cancelled!");
+                  return;
+                }
+                const prevBoard = boardHistory[boardHistory.length - 1];
+                setBoardHistory((h) => h.slice(0, -1));
+                setBoard(prevBoard);
+                setTurn(1);
+                setMsg("↩️ Undid your last move!");
+              });
+            }}
+            className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+          >
+            ↩️ Undo (1 Q)
+          </button>
+        )}
+      </div>
       <div className="grid grid-cols-7 gap-2 rounded-2xl border-4 border-blue-700 bg-blue-800 p-3 shadow-2xl">
         {board.map((row, r) =>
           row.map((cell, c) => (

@@ -29,6 +29,7 @@ export function BackgammonGame({ controls, resetSignal }: BackgammonGameProps) {
   const [state, setState] = useState<BackgammonState>(() =>
     createBackgammonGame()
   );
+  const [prevState, setPrevState] = useState<BackgammonState | null>(null);
   const [selectedFrom, setSelectedFrom] = useState<number | "bar" | null>(null);
 
   // Online multiplayer
@@ -42,6 +43,7 @@ export function BackgammonGame({ controls, resetSignal }: BackgammonGameProps) {
 
   useEffect(() => {
     setState(createBackgammonGame());
+    setPrevState(null);
     setSelectedFrom(null);
   }, [resetSignal, controls.playMode]);
 
@@ -207,6 +209,7 @@ export function BackgammonGame({ controls, resetSignal }: BackgammonGameProps) {
   };
 
   const executeMove = (move: BgMove) => {
+    setPrevState(state);
     const next = applyBgMove(state, move);
     setSelectedFrom(null);
     setState(next);
@@ -376,6 +379,23 @@ export function BackgammonGame({ controls, resetSignal }: BackgammonGameProps) {
               >
                 <Dices className="h-4 w-4" />
                 Roll Dice
+              </button>
+            )}
+
+            {prevState && controls.playMode !== "online" && (
+              <button
+                type="button"
+                onClick={() => {
+                  controls.requestForcedQuestion("Undo Backgammon Move", (res) => {
+                    if (!res.correct) return;
+                    setState(prevState);
+                    setPrevState(null);
+                    setSelectedFrom(null);
+                  });
+                }}
+                className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+              >
+                ↩️ Undo (1 Q)
               </button>
             )}
 

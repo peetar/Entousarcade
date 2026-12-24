@@ -22,6 +22,11 @@ export interface GameShellControls {
     playerLabel: string,
     onResolved: (result: QuestionResult) => void
   ) => void;
+  /** Always asks a question (ignores ÷2 / ÷3 cadence) — used for Undo Move! */
+  requestForcedQuestion: (
+    playerLabel: string,
+    onResolved: (result: QuestionResult) => void
+  ) => void;
   recordGameEnd: (won: boolean, summary: string) => void;
   playMode: PlayMode;
   aiDifficulty: AiDifficulty;
@@ -91,6 +96,21 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
     setGatePlayer(playerLabel);
     setGateCallback(() => onResolved);
     setGateOpen(true);
+  };
+
+  const requestForcedQuestion = (
+    playerLabel: string,
+    onResolved: (result: QuestionResult) => void
+  ) => {
+    setGatePlayer(playerLabel);
+    setGateCallback(() => onResolved);
+    setGateOpen(true);
+  };
+
+  const handleGateCancel = () => {
+    setGateOpen(false);
+    setGateCallback(null);
+    setTurnCounter((c) => Math.max(0, c - 1));
   };
 
   const handleGateComplete = (result: QuestionResult) => {
@@ -344,6 +364,7 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
       <div>
         {children({
           requestTurnGate,
+          requestForcedQuestion,
           recordGameEnd,
           playMode,
           aiDifficulty: settings.aiDifficulty,
@@ -360,6 +381,7 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
         educationalMode={game.educationalMode}
         streak={streak}
         onComplete={handleGateComplete}
+        onCancel={handleGateCancel}
       />
     </div>
   );

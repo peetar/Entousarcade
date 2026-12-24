@@ -61,6 +61,7 @@ export function ScrollboundGame({
   const [state, setState] = useState<ScrollboundState>(() =>
     makeInitial(generateShortCode("FOLD"))
   );
+  const [history, setHistory] = useState<ScrollboundState[]>([]);
 
   // Online Seed Race state
   const [roomCode, setRoomCode] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function ScrollboundGame({
 
   useEffect(() => {
     setState(makeInitial(generateShortCode("FOLD")));
+    setHistory([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetSignal, hasHeroPack]);
 
@@ -131,6 +133,7 @@ export function ScrollboundGame({
 
     controls.requestTurnGate("Advance in Scrollbound", (result) => {
       setState((prev) => {
+        setHistory((h) => [...h, prev]);
         let next: ScrollboundState;
         if (result.correct) {
           next = applyCardStep(prev, colIdx, false);
@@ -213,9 +216,30 @@ export function ScrollboundGame({
                 your hero.
               </h2>
             </div>
-            <span className="rounded-lg bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-400">
-              Seed: {state.seed}
-            </span>
+            <div className="flex items-center gap-2">
+              {history.length > 0 && state.status === "playing" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    controls.requestForcedQuestion(
+                      "Undo Last Step in Scrollbound",
+                      (res) => {
+                        if (!res.correct) return;
+                        const prev = history[history.length - 1];
+                        setHistory((h) => h.slice(0, -1));
+                        setState(prev);
+                      }
+                    );
+                  }}
+                  className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+                >
+                  ↩️ Undo (1 Q)
+                </button>
+              )}
+              <span className="rounded-lg bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-400">
+                Seed: {state.seed}
+              </span>
+            </div>
           </div>
 
           {/* Peek Next Row (dimmed preview just like Forward!) */}

@@ -90,12 +90,17 @@ export function Game2048({
   resetSignal: number;
 }) {
   const [board, setBoard] = useState<Board>(() => createInitialBoard());
+  const [prevSnapshot, setPrevSnapshot] = useState<{
+    board: Board;
+    score: number;
+  } | null>(null);
   const [score, setScore] = useState(0);
   const [swipesLeft, setSwipesLeft] = useState(6);
   const [wonReported, setWonReported] = useState(false);
 
   useEffect(() => {
     setBoard(createInitialBoard());
+    setPrevSnapshot(null);
     setScore(0);
     setSwipesLeft(6);
     setWonReported(false);
@@ -116,6 +121,7 @@ export function Game2048({
       }
       const res = moveBoard(board, dir);
       if (!res.moved) return;
+      setPrevSnapshot({ board, score });
       setBoard(res.next);
       setScore((s) => s + res.gained);
       setSwipesLeft((s) => Math.max(0, s - 1));
@@ -149,13 +155,29 @@ export function Game2048({
 
   return (
     <div className="flex flex-col items-center gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
-      <div className="flex w-full max-w-sm items-center justify-between text-xs font-black">
+      <div className="flex w-full max-w-sm flex-wrap items-center justify-between gap-2 text-xs font-black">
         <span className="rounded-xl bg-slate-950 px-3 py-1.5 text-white">
           Score: {score}
         </span>
         <span className="rounded-xl bg-amber-500/15 px-3 py-1.5 text-amber-300">
-          Swipes Left: {swipesLeft}
+          Swipes: {swipesLeft}
         </span>
+        {prevSnapshot && (
+          <button
+            type="button"
+            onClick={() => {
+              controls.requestForcedQuestion("Undo 2048 Swipe", (res) => {
+                if (!res.correct) return;
+                setBoard(prevSnapshot.board);
+                setScore(prevSnapshot.score);
+                setPrevSnapshot(null);
+              });
+            }}
+            className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-amber-200 hover:bg-amber-500/25"
+          >
+            ↩️ Undo (1 Q)
+          </button>
+        )}
         <button
           type="button"
           onClick={rechargeSwipes}
