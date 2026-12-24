@@ -19,7 +19,14 @@ import { chillMusic } from "@/lib/audio";
 import { generateShortCode } from "@/lib/seededRandom";
 import {
   createDefaultProfile,
+  deleteAssignmentFromSupabase,
+  fetchCloudAssignments,
+  fetchCloudClassRooms,
   fetchCloudDecks,
+  fetchCloudProfileByCodename,
+  fetchCloudProfiles,
+  fetchCloudSubmissions,
+  fetchCloudTeacherByClassCode,
   loadActiveDeckId,
   loadCurrentUsername,
   loadCustomDecks,
@@ -29,8 +36,11 @@ import {
   saveCustomDecks,
   saveLocalUsers,
   simpleHashPassword,
+  syncAssignmentToSupabase,
+  syncClassRoomToSupabase,
   syncDeckToSupabase,
   syncProfileToSupabase,
+  syncSubmissionToSupabase,
 } from "@/lib/storage";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import {
@@ -115,15 +125,15 @@ interface ArcadeContextValue {
     codename: string;
     password: string;
     role: UserRole;
-  }) => { ok: boolean; message: string };
+  }) => Promise<{ ok: boolean; message: string }>;
   loginWithCodename: (
     codename: string,
     password: string
-  ) => { ok: boolean; message: string };
+  ) => Promise<{ ok: boolean; message: string }>;
   signOut: () => void;
   joinTeacherClass: (
     classCode: string
-  ) => { ok: boolean; message: string; teacherName?: string };
+  ) => Promise<{ ok: boolean; message: string; teacherName?: string }>;
   assignments: DeckAssignment[];
   submissions: AssignmentSubmission[];
   createAssignment: (input: {
@@ -231,6 +241,16 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     setIsHydrated(true);
 
     if (isSupabaseConfigured) {
+      fetchCloudProfiles().then((cloudUsers) => {
+        if (cloudUsers.length > 0) {
+          setUsersMap((prev) => {
+            const next = { ...prev };
+            for (const u of cloudUsers) next[u.username] = u;
+            saveLocalUsers(next);
+            return next;
+          });
+        }
+      });
       fetchCloudDecks().then((cloud) => {
         if (cloud.length > 0) {
           setCustomDecks((prev) => {
@@ -241,6 +261,36 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
             saveCustomDecks(merged);
             return merged;
           });
+        }
+      });
+      fetchCloudAssignments().then((cloudA) => {
+        if (cloudA.length > 0) {
+          setAssignments(cloudA);
+          try {
+            window.localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(cloudA));
+          } catch {
+            // ignore
+          }
+        }
+      });
+      fetchCloudSubmissions().then((cloudS) => {
+        if (cloudS.length > 0) {
+          setSubmissions(cloudS);
+          try {
+            window.localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(cloudS));
+          } catch {
+            // ignore
+          }
+        }
+      });
+      fetchCloudClassRooms().then((cloudR) => {
+        if (cloudR.length > 0) {
+          setClassRooms(cloudR);
+          try {
+            window.localStorage.setItem(CLASSROOMS_KEY, JSON.stringify(cloudR));
+          } catch {
+            // ignore
+          }
         }
       });
     }
@@ -332,7 +382,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const registerAccount = useCallback(
-    (input: {
+    async (input: {
       firstName: string;
       lastName: string;
       codename: string;
@@ -354,7 +404,11 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
 
       const key = code.toLowerCase();
       const stored = loadLocalUsers();
-      if (usersMap[key] || stored[key]) {
+      const cloudExisting = isSupabaseConfigured
+        ? await fetchCloudProfileByCodename(code)
+        : null;
+
+      if (usersMap[key] || stored[key] || cloudExisting) {
         return {
           ok: false,
           message: `The codename "${code}" is already taken! Please pick a unique codename.`,
@@ -372,9 +426,9 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       setUsersMap((prev) => {
         const next = { ...prev, [key]: profile };
         saveLocalUsers(next);
-        syncProfileToSupabase(profile);
         return next;
       });
+      await syncProfileToSupabase(profile);
       setCurrentUsername(key);
       saveCurrentUsername(key);
       setIsAuthModalOpen(false);
@@ -384,20 +438,28 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithCodename = useCallback(
-    (codename: string, password: string) => {
+    async (codename: string, password: string) => {
       const key = codename.trim().toLowerCase();
       if (!key) {
         return { ok: false, message: "Please enter your Codename." };
       }
-      const existing = usersMap[key] || loadLocalUsers()[key];
+      // Prefer freshest cloud profile when Supabase is connected so cross-device login works!
+      let existing: UserProfile | null = isSupabaseConfigured
+        ? await fetchCloudProfileByCodename(codename)
+        : null;
+      if (!existing) {
+        existing = usersMap[key] || loadLocalUsers()[key] || null;
+      }
+
       if (!existing) {
         return {
           ok: false,
-          message: `No account found with codename "${codename.trim()}". Switch to Create Account to sign up!`,
+          message: isSupabaseConfigured
+            ? `No account found with codename "${codename.trim()}". Switch to Create Account to sign up!`
+            : `No account found on this device with codename "${codename.trim()}". (Note: Connect Supabase in Vercel to log in across different devices!)`,
         };
       }
       const normalized = normalizeProfile(existing, key);
-      // Allow legacy accounts (created before passwords) to set their password on login, otherwise verify hash
       if (
         normalized.passwordHash &&
         normalized.passwordHash !== simpleHashPassword(password)
@@ -406,12 +468,13 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       }
       if (!normalized.passwordHash && password) {
         normalized.passwordHash = simpleHashPassword(password);
-        setUsersMap((prev) => {
-          const next = { ...prev, [key]: normalized };
-          saveLocalUsers(next);
-          return next;
-        });
+        await syncProfileToSupabase(normalized);
       }
+      setUsersMap((prev) => {
+        const next = { ...prev, [key]: normalized };
+        saveLocalUsers(next);
+        return next;
+      });
       setCurrentUsername(key);
       saveCurrentUsername(key);
       setIsAuthModalOpen(false);
@@ -426,29 +489,56 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const joinTeacherClass = useCallback(
-    (classCode: string) => {
+    async (classCode: string) => {
       if (!user) {
         setIsAuthModalOpen(true);
-        return { ok: false, message: "Sign in first to join your teacher's class!" };
+        return {
+          ok: false,
+          message: "Sign in first to join your teacher's class!",
+        };
       }
       const norm = classCode.trim().toUpperCase();
-      const teacher = Object.values(usersMap).find(
-        (u) =>
-          u.role === "teacher" &&
-          u.teacherClassCode?.toUpperCase() === norm
-      );
+      let teacher: UserProfile | null =
+        Object.values(usersMap).find(
+          (u) =>
+            u.role === "teacher" &&
+            u.teacherClassCode?.toUpperCase() === norm
+        ) || null;
+
+      if (!teacher && isSupabaseConfigured) {
+        teacher = await fetchCloudTeacherByClassCode(norm);
+        if (teacher) {
+          const foundTeacher = teacher;
+          setUsersMap((prev) => {
+            const next = { ...prev, [foundTeacher.username]: foundTeacher };
+            saveLocalUsers(next);
+            return next;
+          });
+        }
+      }
+
       if (!teacher) {
         return {
           ok: false,
-          message: `No teacher class found with code "${norm}". Ask Mr. Entous for his Classroom Code!`,
+          message: isSupabaseConfigured
+            ? `No teacher class found with code "${norm}". Double-check the code with your teacher!`
+            : `No teacher class "${norm}" found on this device. (To use Classroom Codes across different devices, connect Supabase in Vercel!)`,
         };
       }
+
       mutateCurrentUser((cur) => ({
         ...cur,
         joinedClassCodes: cur.joinedClassCodes.includes(norm)
           ? cur.joinedClassCodes
           : [...cur.joinedClassCodes, norm],
       }));
+
+      if (isSupabaseConfigured) {
+        fetchCloudAssignments().then((cloudA) => {
+          if (cloudA.length > 0) setAssignments(cloudA);
+        });
+      }
+
       const tName =
         `${teacher.firstName} ${teacher.lastName}`.trim() || teacher.codename;
       return {
@@ -488,6 +578,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         }
         return next;
       });
+      syncAssignmentToSupabase(assignment);
       return {
         ok: true,
         message: `Assigned "${assignment.title}" (${assignment.requiredCompletions}× required) to class ${user.teacherClassCode}!`,
@@ -506,6 +597,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
+    deleteAssignmentFromSupabase(assignmentId);
   }, []);
 
   const recordAssignmentCompletion = useCallback(
@@ -535,15 +627,18 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
               questionsCorrect: next[idx].questionsCorrect + stats.correct,
               lastPlayedAt: new Date().toISOString(),
             };
+            syncSubmissionToSupabase(next[idx]);
           } else {
-            next.push({
+            const created: AssignmentSubmission = {
               assignmentId: asgn.id,
               studentCodename: user.codename,
               completions: 1,
               questionsAnswered: stats.answered,
               questionsCorrect: stats.correct,
               lastPlayedAt: new Date().toISOString(),
-            });
+            };
+            next.push(created);
+            syncSubmissionToSupabase(created);
           }
         }
         try {
@@ -834,6 +929,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         persistRooms(next);
         return next;
       });
+      syncClassRoomToSupabase(room);
       setActiveClassRoomCode(code);
       window.localStorage.setItem(ACTIVE_CLASSROOM_KEY, code);
       setActiveDeckId(opts.deckId);

@@ -46,12 +46,12 @@ export default function HomePage() {
     a.name.localeCompare(b.name)
   );
 
-  const handleCodeSubmit = (e: React.FormEvent) => {
+  const handleCodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = codeInput.trim().toUpperCase();
     // 1. Check Teacher Classroom Enrollment Code (CLASS-XXXX)
     if (cleaned.startsWith("CLASS-")) {
-      const res = joinTeacherClass(cleaned);
+      const res = await joinTeacherClass(cleaned);
       setCodeMsg({ ok: res.ok, text: res.message });
       if (res.ok) setCodeInput("");
       return;

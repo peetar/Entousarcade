@@ -57,6 +57,7 @@ export default function TeacherStudioPage() {
     setActiveDeckId,
     user,
     allUsers,
+    isCloudEnabled,
     openAuthModal,
     assignments,
     submissions,
@@ -342,6 +343,20 @@ export default function TeacherStudioPage() {
           </button>
         </div>
       </div>
+
+      {!isCloudEnabled && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+          <strong className="text-amber-300">
+            Local-Only Mode Active:
+          </strong>{" "}
+          Right now accounts, Classroom Codes (<code>{myClassCode}</code>), and
+          Gradebook scores are saved on this browser only. To log in on other
+          devices and let students join from their Chromebooks, connect a free
+          Supabase database in Vercel (<code>NEXT_PUBLIC_SUPABASE_URL</code> &amp;{" "}
+          <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>) and run{" "}
+          <code>supabase/schema.sql</code>.
+        </div>
+      )}
 
       {statusMsg && (
         <div

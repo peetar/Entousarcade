@@ -21,6 +21,7 @@ export function AuthModal() {
   const [codename, setCodename] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -57,31 +58,35 @@ export function AuthModal() {
     setErrorMsg(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      if (mode === "login") {
+        const res = await loginWithCodename(codename, password);
+        if (!res.ok) {
+          setErrorMsg(res.message);
+        } else {
+          resetFields();
+        }
+        return;
+      }
 
-    if (mode === "login") {
-      const res = loginWithCodename(codename, password);
+      const res = await registerAccount({
+        firstName,
+        lastName,
+        codename,
+        password,
+        role: teacherMode ? "teacher" : "student",
+      });
       if (!res.ok) {
         setErrorMsg(res.message);
       } else {
         resetFields();
       }
-      return;
-    }
-
-    const res = registerAccount({
-      firstName,
-      lastName,
-      codename,
-      password,
-      role: teacherMode ? "teacher" : "student",
-    });
-    if (!res.ok) {
-      setErrorMsg(res.message);
-    } else {
-      resetFields();
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -283,19 +288,22 @@ export function AuthModal() {
 
           <button
             type="submit"
-            className={`w-full rounded-xl py-3 text-sm font-extrabold shadow-lg transition hover:brightness-110 ${
+            disabled={submitting}
+            className={`w-full rounded-xl py-3 text-sm font-extrabold shadow-lg transition hover:brightness-110 disabled:opacity-60 ${
               teacherMode
                 ? "bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950"
                 : "bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-indigo-500/25"
             }`}
           >
-            {mode === "login"
-              ? teacherMode
-                ? "Log In as Teacher"
-                : "Log In with Codename"
-              : teacherMode
-                ? "Create Teacher Account & Get Classroom Code"
-                : "Create Student Account (+100 Starter Tryck Points)"}
+            {submitting
+              ? "Checking..."
+              : mode === "login"
+                ? teacherMode
+                  ? "Log In as Teacher"
+                  : "Log In with Codename"
+                : teacherMode
+                  ? "Create Teacher Account & Get Classroom Code"
+                  : "Create Student Account (+100 Starter Tryck Points)"}
           </button>
         </form>
       </div>
