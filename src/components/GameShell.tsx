@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useArcade } from "@/context/ArcadeContext";
 import { QuestionGate } from "@/components/QuestionGate";
-import { GameMetadata, PlayMode, QuestionResult } from "@/types";
+import { AiDifficulty, GameMetadata, PlayMode, QuestionResult } from "@/types";
 
 export interface GameShellControls {
   requestTurnGate: (
@@ -24,6 +24,7 @@ export interface GameShellControls {
   ) => void;
   recordGameEnd: (won: boolean, summary: string) => void;
   playMode: PlayMode;
+  aiDifficulty: AiDifficulty;
   sessionPoints: number;
   streak: number;
 }
@@ -44,6 +45,8 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
     activeClassRoom,
     endClassRoom,
     leaveClassRoom,
+    settings,
+    updateSettings,
   } = useArcade();
   const [playMode, setPlayMode] = useState<PlayMode>(game.supportedModes[0]);
   const [gateOpen, setGateOpen] = useState(false);
@@ -51,6 +54,7 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
   const [gateCallback, setGateCallback] = useState<
     ((res: QuestionResult) => void) | null
   >(null);
+  const [turnCounter, setTurnCounter] = useState(0);
 
   const [sessionPoints, setSessionPoints] = useState(0);
   const [streak, setStreak] = useState(0);
@@ -66,6 +70,24 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
     playerLabel: string,
     onResolved: (result: QuestionResult) => void
   ) => {
+    // Energy-mode recharges always ask a question; turn-based games ask every N turns (÷2 or ÷3)!
+    const everyN =
+      game.educationalMode === "energy_loop"
+        ? 1
+        : settings.questionEveryNTurns || 2;
+    const nextCount = turnCounter + 1;
+    setTurnCounter(nextCount);
+
+    if (everyN > 1 && nextCount % everyN !== 1) {
+      onResolved({
+        question: activeDeck.questions[0],
+        correct: true,
+        ruleApplied: activeDeck.wrongAnswerRule,
+        pointsAwarded: 0,
+      });
+      return;
+    }
+
     setGatePlayer(playerLabel);
     setGateCallback(() => onResolved);
     setGateOpen(true);
@@ -160,6 +182,24 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
               </button>
             ))}
           </div>
+
+          {/* AI Difficulty Selector */}
+          {playMode === "ai" && (
+            <select
+              aria-label="AI Difficulty"
+              value={settings.aiDifficulty}
+              onChange={(e) =>
+                updateSettings({
+                  aiDifficulty: e.target.value as AiDifficulty,
+                })
+              }
+              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-bold text-amber-300 outline-none focus:border-indigo-500"
+            >
+              <option value="beginner">AI: Beginner</option>
+              <option value="intermediate">AI: Intermediate</option>
+              <option value="hard">AI: Hard</option>
+            </select>
+          )}
 
           <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs font-bold">
             <span className="inline-flex items-center gap-1 text-amber-300">
@@ -306,6 +346,7 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
           requestTurnGate,
           recordGameEnd,
           playMode,
+          aiDifficulty: settings.aiDifficulty,
           sessionPoints,
           streak,
         })}

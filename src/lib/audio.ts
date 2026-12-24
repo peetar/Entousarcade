@@ -1,6 +1,6 @@
 /**
  * Procedural chill lo-fi background music synthesizer using Web Audio API.
- * Zero external audio files needed — works offline on school Chromebooks!
+ * Instant mute via masterGain + AudioContext.suspend().
  */
 
 class ChillMusicEngine {
@@ -11,7 +11,6 @@ class ChillMusicEngine {
   private step = 0;
   private volume = 0.25;
 
-  // Warm jazzy lo-fi chord progression (Fmaj7 -> Em7 -> Dm7 -> Cmaj7)
   private chords: number[][] = [
     [174.61, 220.0, 261.63, 329.63], // Fmaj7
     [164.81, 196.0, 246.94, 293.66], // Em7
@@ -19,8 +18,9 @@ class ChillMusicEngine {
     [130.81, 164.81, 196.0, 246.94], // Cmaj7
   ];
 
-  // Gentle pentatonic sparkle notes
-  private melody: number[] = [523.25, 587.33, 659.25, 783.99, 659.25, 523.25, 440.0, 392.0];
+  private melody: number[] = [
+    523.25, 587.33, 659.25, 783.99, 659.25, 523.25, 440.0, 392.0,
+  ];
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -35,16 +35,13 @@ class ChillMusicEngine {
       this.masterGain.gain.value = this.volume * 0.35;
       this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
   private playPadChord(freqs: number[], durationSec: number) {
     const ctx = this.ctx;
     const master = this.masterGain;
-    if (!ctx || !master) return;
+    if (!ctx || !master || !this.isPlaying) return;
 
     const now = ctx.currentTime;
     const filter = ctx.createBiquadFilter();
@@ -73,7 +70,7 @@ class ChillMusicEngine {
   private playBellNote(freq: number) {
     const ctx = this.ctx;
     const master = this.masterGain;
-    if (!ctx || !master) return;
+    if (!ctx || !master || !this.isPlaying) return;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -92,12 +89,25 @@ class ChillMusicEngine {
   }
 
   start(volume?: number) {
-    if (typeof volume === "number") this.setVolume(volume);
-    if (this.isPlaying) return;
+    if (typeof volume === "number") this.volume = Math.max(0, Math.min(1, volume));
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    if (this.masterGain) {
+      this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.masterGain.gain.setTargetAtTime(
+        this.volume * 0.35,
+        ctx.currentTime,
+        0.05
+      );
+    }
+
+    if (this.isPlaying) return;
     this.isPlaying = true;
+
     const tick = () => {
       if (!this.isPlaying) return;
       if (this.step % 2 === 0) {
@@ -121,15 +131,27 @@ class ChillMusicEngine {
       window.clearInterval(this.timer);
       this.timer = null;
     }
+    // Instant silence: zero master gain AND suspend AudioContext immediately
+    if (this.masterGain && this.ctx) {
+      try {
+        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {
+        // ignore
+      }
+    }
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
   }
 
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.masterGain && this.ctx) {
+    if (this.masterGain && this.ctx && this.isPlaying) {
       this.masterGain.gain.setTargetAtTime(
         this.volume * 0.35,
         this.ctx.currentTime,
-        0.08
+        0.05
       );
     }
   }

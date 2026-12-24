@@ -80,7 +80,7 @@ export function ChessGame({ controls, resetSignal }: ChessGameProps) {
       return;
     }
     const timer = setTimeout(() => {
-      const move = chooseBestChessMove(fen);
+      const move = chooseBestChessMove(fen, controls.aiDifficulty);
       if (!move) return;
       const next = new Chess(fen);
       next.move(move);

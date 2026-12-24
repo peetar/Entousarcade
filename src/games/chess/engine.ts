@@ -32,10 +32,20 @@ function evaluateBoard(chess: Chess): number {
 }
 
 /** 2-ply alpha-beta minimax for Black AI (fast & responsive in browser) */
-export function chooseBestChessMove(fen: string): Move | null {
+export function chooseBestChessMove(
+  fen: string,
+  difficulty: "beginner" | "intermediate" | "hard" = "intermediate"
+): Move | null {
   const chess = new Chess(fen);
   const moves = chess.moves({ verbose: true });
   if (moves.length === 0) return null;
+
+  if (difficulty === "beginner" && Math.random() < 0.55) {
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
+  if (difficulty === "intermediate" && Math.random() < 0.2) {
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
 
   const maximizing = chess.turn() === "w";
   let bestMove = moves[0];

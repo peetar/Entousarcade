@@ -1,10 +1,19 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Languages, Music, Settings, Volume2, VolumeX, X } from "lucide-react";
+import {
+  Bot,
+  HelpCircle,
+  Languages,
+  Music,
+  Settings,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { useArcade } from "@/context/ArcadeContext";
 import { speakText } from "@/lib/speech";
-import { TranslateLanguage } from "@/types";
+import { AiDifficulty, TranslateLanguage } from "@/types";
 
 const LANGUAGES: { code: TranslateLanguage; label: string }[] = [
   { code: "en", label: "English (Original)" },
@@ -17,8 +26,13 @@ const LANGUAGES: { code: TranslateLanguage; label: string }[] = [
 ];
 
 export function SettingsModal() {
-  const { isSettingsOpen, closeSettings, settings, updateSettings } =
-    useArcade();
+  const {
+    isSettingsOpen,
+    closeSettings,
+    settings,
+    updateSettings,
+    isTeacherMutedMusic,
+  } = useArcade();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -41,7 +55,7 @@ export function SettingsModal() {
       }}
       className="w-full"
     >
-      <div className="rounded-2xl border border-indigo-500/40 bg-slate-900 p-6 shadow-2xl">
+      <div className="max-h-[85dvh] overflow-y-auto rounded-2xl border border-indigo-500/40 bg-slate-900 p-6 shadow-2xl">
         <div className="mb-5 flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
@@ -55,7 +69,7 @@ export function SettingsModal() {
                 Arcade Settings
               </h1>
               <p className="text-xs text-slate-400">
-                Chill music, Read Out Loud, and Question Translation
+                Music, AI Difficulty, Question Pacing, Read Out Loud &amp; Translate
               </p>
             </div>
           </div>
@@ -82,31 +96,38 @@ export function SettingsModal() {
                     Chill Lo-Fi Background Music
                   </div>
                   <div className="text-xs text-slate-400">
-                    Soft ambient study chords while you play
+                    {isTeacherMutedMusic
+                      ? "🔇 Muted by your teacher for this class"
+                      : "Soft ambient study chords while you play"}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={settings.musicEnabled}
+                disabled={isTeacherMutedMusic}
+                aria-checked={settings.musicEnabled && !isTeacherMutedMusic}
                 onClick={() =>
                   updateSettings({ musicEnabled: !settings.musicEnabled })
                 }
-                className={`relative h-7 w-12 rounded-full transition ${
-                  settings.musicEnabled ? "bg-indigo-500" : "bg-slate-700"
+                className={`relative h-7 w-12 rounded-full transition disabled:opacity-40 ${
+                  settings.musicEnabled && !isTeacherMutedMusic
+                    ? "bg-indigo-500"
+                    : "bg-slate-700"
                 }`}
               >
                 <span
                   className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                    settings.musicEnabled ? "translate-x-6" : "translate-x-1"
+                    settings.musicEnabled && !isTeacherMutedMusic
+                      ? "translate-x-6"
+                      : "translate-x-1"
                   }`}
                 />
               </button>
             </div>
 
-            {settings.musicEnabled && (
-              <div className="mt-3 flex items-center gap-3 pt-2 border-t border-slate-800/80">
+            {settings.musicEnabled && !isTeacherMutedMusic && (
+              <div className="mt-3 flex items-center gap-3 border-t border-slate-800/80 pt-2">
                 <VolumeX className="h-4 w-4 text-slate-500" />
                 <input
                   type="range"
@@ -126,6 +147,80 @@ export function SettingsModal() {
                 </span>
               </div>
             )}
+          </div>
+
+          {/* AI Difficulty */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+            <div className="mb-2.5 flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                <Bot className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">
+                  AI Bot Difficulty
+                </div>
+                <div className="text-xs text-slate-400">
+                  Choose how tough the AI opponents play
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(["beginner", "intermediate", "hard"] as AiDifficulty[]).map(
+                (diff) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    onClick={() => updateSettings({ aiDifficulty: diff })}
+                    className={`rounded-xl py-2 text-xs font-extrabold capitalize transition ${
+                      settings.aiDifficulty === diff
+                        ? "bg-amber-500 text-slate-950"
+                        : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {diff}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Question Pacing (÷2 or ÷3) */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+            <div className="mb-2.5 flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
+                <HelpCircle className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">
+                  Question Frequency
+                </div>
+                <div className="text-xs text-slate-400">
+                  How often questions appear in turn-based games
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { v: 2 as const, label: "Every 2 Turns (÷2)" },
+                { v: 3 as const, label: "Every 3 Turns (÷3)" },
+                { v: 1 as const, label: "Every Turn" },
+              ]).map((opt) => (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ questionEveryNTurns: opt.v })
+                  }
+                  className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                    settings.questionEveryNTurns === opt.v
+                      ? "bg-indigo-600 text-white"
+                      : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Read Out Loud */}

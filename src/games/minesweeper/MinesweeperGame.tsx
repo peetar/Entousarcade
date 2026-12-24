@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Bomb, Flag, Shield, Zap } from "lucide-react";
 import { GameShellControls } from "@/components/GameShell";
+import { useArcade } from "@/context/ArcadeContext";
 
 interface Cell {
   mine: boolean;
@@ -112,10 +113,12 @@ export function MinesweeperGame({
   controls: GameShellControls;
   resetSignal: number;
 }) {
+  const { hasExpansion } = useArcade();
+  const startShields = hasExpansion("minesweeper-aegis-pack") ? 3 : 1;
   const [grid, setGrid] = useState<Cell[][]>(() => createEmptyGrid());
   const [initialized, setInitialized] = useState(false);
   const [clicksLeft, setClicksLeft] = useState(4);
-  const [shields, setShields] = useState(1);
+  const [shields, setShields] = useState(startShields);
   const [flagMode, setFlagMode] = useState(false);
   const [status, setStatus] = useState<"playing" | "won" | "lost">("playing");
   const [message, setMessage] = useState(
@@ -126,10 +129,10 @@ export function MinesweeperGame({
     setGrid(createEmptyGrid());
     setInitialized(false);
     setClicksLeft(4);
-    setShields(1);
+    setShields(startShields);
     setStatus("playing");
-    setMessage("Click any tile to start! You have 4 clicks and 1 Mine Shield.");
-  }, [resetSignal]);
+    setMessage(`Click any tile to start! You have 4 clicks and ${startShields} Mine Shield(s).`);
+  }, [resetSignal, startShields]);
 
   const rechargeClicks = () => {
     controls.requestTurnGate("Recharge Minesweeper Clicks", (res) => {

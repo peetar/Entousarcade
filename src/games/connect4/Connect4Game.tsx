@@ -181,12 +181,19 @@ function minimax(
   }
 }
 
-function chooseAiCol(board: Cell[][]): number {
+function chooseAiCol(
+  board: Cell[][],
+  difficulty: "beginner" | "intermediate" | "hard"
+): number {
   const valid = Array.from({ length: COLS }, (_, c) => c).filter(
     (c) => board[0][c] === 0
   );
-  // 4-ply smart alpha-beta minimax that sets up threats, blocks forks, and varies openings!
-  const res = minimax(board, 4, -Infinity, Infinity, true);
+  if (difficulty === "beginner" && Math.random() < 0.45) {
+    return valid[Math.floor(Math.random() * valid.length)];
+  }
+  const depth =
+    difficulty === "beginner" ? 1 : difficulty === "intermediate" ? 2 : 4;
+  const res = minimax(board, depth, -Infinity, Infinity, true);
   return res.col !== -1 ? res.col : valid[0];
 }
 
@@ -212,7 +219,7 @@ export function Connect4Game({
   useEffect(() => {
     if (controls.playMode !== "ai" || status !== "playing" || turn !== 2) return;
     const timer = setTimeout(() => {
-      const col = chooseAiCol(board);
+      const col = chooseAiCol(board, controls.aiDifficulty);
       const next = dropInCol(board, col, 2);
       if (!next) return;
       setBoard(next);

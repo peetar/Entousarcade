@@ -58,6 +58,36 @@ export const EXPANSIONS_CATALOG: ExpansionItem[] = [
     badge: "New Expansion",
     icon: "😾",
   },
+  {
+    id: "scrollbound-hero-pack",
+    name: "Scrollbound: D&D Hero Class Pack",
+    description:
+      "Start every Scrollbound dungeon run with +2 Max HP, +2 Shield, and +1 Attack inspired by Mr. Entous's D&D Club!",
+    gameId: "scrollbound",
+    price: 490,
+    badge: "D&D Expansion",
+    icon: "🐉",
+  },
+  {
+    id: "minesweeper-aegis-pack",
+    name: "Minesweeper: Triple Shield Pack",
+    description:
+      "Start every Minesweeper game with 3 Mine Shields instead of 1!",
+    gameId: "minesweeper",
+    price: 420,
+    badge: "Expansion",
+    icon: "🛡️",
+  },
+  {
+    id: "snake-turbo-pack",
+    name: "Google Snake: Golden Apple Pack",
+    description:
+      "Start Google Snake with 70 Energy instead of 40 so you can chain huge apple streaks!",
+    gameId: "snake",
+    price: 400,
+    badge: "Expansion",
+    icon: "🍏",
+  },
 ];
 
 export const COSMETICS_CATALOG: CosmeticItem[] = [
@@ -140,6 +170,44 @@ export const COSMETICS_CATALOG: CosmeticItem[] = [
     },
   },
   {
+    id: "cards-dnd-dragon",
+    name: "Dungeon Master's Dragon Deck",
+    description:
+      "Forged for Mr. Entous's D&D Club — crimson dragon-scale backs with golden d20 emblems!",
+    category: "cards",
+    price: 550,
+    badge: "D&D Club",
+    previewColors: ["#7f1d1d", "#f59e0b", "#1c1917"],
+    tokens: {
+      backBg: "linear-gradient(135deg, #7f1d1d 0%, #450a0a 55%, #b45309 100%)",
+      backBorder: "#fbbf24",
+      backPattern:
+        "radial-gradient(circle at 50% 50%, rgba(251,191,36,0.28) 2px, transparent 2px)",
+      faceBg: "#fefce8",
+      faceBorder: "#b45309",
+      accent: "#b91c1c",
+      emblem: "🐉",
+    },
+  },
+  {
+    id: "cards-sakura",
+    name: "Sakura Blossom Deck",
+    description: "Soft cherry blossom pink and midnight indigo card backs.",
+    category: "cards",
+    price: 420,
+    previewColors: ["#f472b6", "#312e81", "#fdf2f8"],
+    tokens: {
+      backBg: "linear-gradient(135deg, #be185d 0%, #312e81 100%)",
+      backBorder: "#f9a8d4",
+      backPattern:
+        "radial-gradient(circle at 50% 50%, rgba(249,168,212,0.24) 2px, transparent 2px)",
+      faceBg: "#fdf2f8",
+      faceBorder: "#ec4899",
+      accent: "#db2777",
+      emblem: "🌸",
+    },
+  },
+  {
     id: "cards-neon",
     name: "Cyber Arcade Cards",
     description: "Electric purple and cyan glow for late-night arcade runs.",
@@ -200,6 +268,26 @@ export const COSMETICS_CATALOG: CosmeticItem[] = [
     },
   },
   {
+    id: "bg-dnd-d20",
+    name: "Arcane D20 Crimson & Gold Checkers",
+    description: "Enchanted crimson and gold checkers on a dungeon slate board!",
+    category: "backgammon",
+    price: 540,
+    badge: "D&D Club",
+    previewColors: ["#dc2626", "#fbbf24", "#1e1b4b"],
+    tokens: {
+      p1Fill: "#dc2626",
+      p1Border: "#7f1d1d",
+      p1Text: "#fef3c7",
+      p2Fill: "#fbbf24",
+      p2Border: "#b45309",
+      p2Text: "#1c1917",
+      boardBg: "#1e1b4b",
+      pointLight: "#4c1d95",
+      pointDark: "#0f172a",
+    },
+  },
+  {
     id: "bg-ocean-coral",
     name: "Ocean & Coral Checkers",
     description: "Deep turquoise and coral checkers on a Mediterranean board.",
@@ -247,6 +335,21 @@ export const COSMETICS_CATALOG: CosmeticItem[] = [
       darkSq: "#769656",
       highlight: "rgba(250, 204, 21, 0.6)",
       border: "#166534",
+    },
+  },
+  {
+    id: "chess-dungeon",
+    name: "D&D Tavern Stone Board",
+    description: "Ancient castle parchment & obsidian stone chess squares!",
+    category: "chess",
+    price: 580,
+    badge: "D&D Club",
+    previewColors: ["#e7e5e4", "#44403c", "#f59e0b"],
+    tokens: {
+      lightSq: "#d6d3d1",
+      darkSq: "#44403c",
+      highlight: "rgba(245, 158, 11, 0.6)",
+      border: "#d97706",
     },
   },
   {

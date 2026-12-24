@@ -74,8 +74,10 @@ export interface UserProfile {
   passwordHash: string;
   displayName: string;
   role: UserRole;
-  /** Permanent Classroom Code owned by a teacher (e.g. ENT-4821) */
+  /** Permanent Classroom Code owned by a teacher (e.g. CLASS-4821) */
   teacherClassCode?: string;
+  /** If true on a teacher account, mutes background music for all enrolled students! */
+  classMusicMuted?: boolean;
   /** Teacher Classroom Code(s) a student has joined */
   joinedClassCodes: string[];
   tryckPoints: number;
@@ -134,11 +136,16 @@ export interface QuestionResult {
 
 export type TranslateLanguage = "en" | "es" | "zh" | "ko" | "hi" | "vi" | "fr";
 
+export type AiDifficulty = "beginner" | "intermediate" | "hard";
+
 export interface ArcadeSettings {
   musicEnabled: boolean;
   musicVolume: number;
   readAloud: boolean;
   translateLanguage: TranslateLanguage;
+  aiDifficulty: AiDifficulty;
+  /** Question appears every N turns (2 = ÷2, 3 = ÷3, 1 = every turn). Defaults to 2 (÷2)! */
+  questionEveryNTurns: 1 | 2 | 3;
 }
 
 export interface ClassRoomParticipant {

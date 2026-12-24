@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Zap } from "lucide-react";
 import { GameShellControls } from "@/components/GameShell";
+import { useArcade } from "@/context/ArcadeContext";
 
 const SIZE = 15;
 const WIN_APPLES = 12;
@@ -26,13 +27,15 @@ export function SnakeGame({
   controls: GameShellControls;
   resetSignal: number;
 }) {
+  const { hasExpansion } = useArcade();
+  const startEnergy = hasExpansion("snake-turbo-pack") ? 70 : 40;
   const [snake, setSnake] = useState<Pt[]>([
     { x: 5, y: 7 },
     { x: 4, y: 7 },
     { x: 3, y: 7 },
   ]);
   const [apple, setApple] = useState<Pt>({ x: 10, y: 7 });
-  const [energy, setEnergy] = useState(40);
+  const [energy, setEnergy] = useState(startEnergy);
   const [score, setScore] = useState(0);
   const [paused, setPaused] = useState(true);
   const [status, setStatus] = useState<"playing" | "won" | "lost">("playing");
@@ -48,12 +51,12 @@ export function SnakeGame({
     ];
     setSnake(start);
     setApple({ x: 10, y: 7 });
-    setEnergy(40);
+    setEnergy(startEnergy);
     setScore(0);
     setPaused(true);
     setStatus("playing");
     dirRef.current = { x: 1, y: 0 };
-  }, [resetSignal]);
+  }, [resetSignal, startEnergy]);
 
   const setDir = useCallback((dx: number, dy: number) => {
     if (dirRef.current.x === -dx && dirRef.current.y === -dy) return;

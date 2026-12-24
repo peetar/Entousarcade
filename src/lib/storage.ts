@@ -136,6 +136,7 @@ function mapRowToProfile(row: Record<string, unknown>): UserProfile {
     teacherClassCode: row.teacher_class_code
       ? String(row.teacher_class_code)
       : undefined,
+    classMusicMuted: Boolean(row.class_music_muted),
     joinedClassCodes: Array.isArray(row.joined_class_codes)
       ? (row.joined_class_codes as string[])
       : [],
@@ -174,6 +175,7 @@ export async function syncProfileToSupabase(
         display_name: profile.displayName,
         role: profile.role,
         teacher_class_code: profile.teacherClassCode || null,
+        class_music_muted: Boolean(profile.classMusicMuted),
         joined_class_codes: profile.joinedClassCodes,
         tryck_points: profile.tryckPoints,
         total_correct: profile.totalCorrect,

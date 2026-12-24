@@ -206,6 +206,52 @@ export function QuestionGate({
     handleOutcome(isCorrect);
   };
 
+  // Keyboard shortcuts: A/B/C/D (or 1/2/3/4) to answer multiple-choice, Enter/Space to continue!
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+      ) {
+        return;
+      }
+
+      if (feedback) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleContinue();
+        }
+        return;
+      }
+
+      if (question.type === "short_answer") return;
+
+      const key = e.key.toLowerCase();
+      const map: Record<string, number> = {
+        a: 0,
+        b: 1,
+        c: 2,
+        d: 3,
+        "1": 0,
+        "2": 1,
+        "3": 2,
+        "4": 3,
+      };
+      if (key in map) {
+        const idx = map[key];
+        if (idx < displayOptions.length) {
+          e.preventDefault();
+          evaluateChoice(idx);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, feedback, question, displayOptions, optionOrder]);
+
   const evaluateShortAnswer = (e: React.FormEvent) => {
     e.preventDefault();
     if (feedback || !shortInput.trim()) return;

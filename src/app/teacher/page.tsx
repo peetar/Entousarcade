@@ -8,6 +8,7 @@ import {
   Copy,
   Crown,
   Download,
+  Edit3,
   FileJson,
   GraduationCap,
   Lock,
@@ -17,6 +18,8 @@ import {
   Trash2,
   Upload,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useArcade } from "@/context/ArcadeContext";
 import { GAME_REGISTRY } from "@/games/registry";
@@ -58,6 +61,8 @@ export default function TeacherStudioPage() {
     user,
     allUsers,
     isCloudEnabled,
+    toggleClassMusicMute,
+    forceRenameStudent,
     openAuthModal,
     assignments,
     submissions,
@@ -73,6 +78,14 @@ export default function TeacherStudioPage() {
   const [asgnDeckId, setAsgnDeckId] = useState(decks[0]?.id || "deck-cusd-ela-6");
   const [asgnTitle, setAsgnTitle] = useState("");
   const [asgnRequired, setAsgnRequired] = useState(3);
+
+  // Force-rename student state
+  const [editingStudent, setEditingStudent] = useState<{
+    username: string;
+    firstName: string;
+    lastName: string;
+    codename: string;
+  } | null>(null);
 
   // Classroom Room Creator state
   const [roomDeckId, setRoomDeckId] = useState(decks[0]?.id || "deck-quick-test");
@@ -335,6 +348,27 @@ export default function TeacherStudioPage() {
           </div>
           <button
             type="button"
+            onClick={toggleClassMusicMute}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-extrabold transition ${
+              user.classMusicMuted
+                ? "border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
+                : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+            }`}
+          >
+            {user.classMusicMuted ? (
+              <>
+                <VolumeX className="h-4 w-4" />
+                Class Music: MUTED
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-4 w-4" />
+                Mute Class Music
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={handleDownloadTemplate}
             className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
           >
@@ -554,9 +588,83 @@ export default function TeacherStudioPage() {
           {/* Live Gradebook Table */}
           <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
             <h3 className="mb-3 text-sm font-extrabold text-white">
-              Class Gradebook ({enrolledStudents.length} Enrolled Student
+              Class Roster &amp; Gradebook ({enrolledStudents.length} Enrolled Student
               {enrolledStudents.length === 1 ? "" : "s"})
             </h3>
+            {editingStudent && (
+              <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-amber-500/40 bg-amber-950/25 p-3 text-xs">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold text-amber-200">
+                    First Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editingStudent.firstName}
+                    onChange={(e) =>
+                      setEditingStudent({
+                        ...editingStudent,
+                        firstName: e.target.value,
+                      })
+                    }
+                    className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold text-amber-200">
+                    Last Name
+                  </label>
+                  <input
+                    type="text"
+                    value={editingStudent.lastName}
+                    onChange={(e) =>
+                      setEditingStudent({
+                        ...editingStudent,
+                        lastName: e.target.value,
+                      })
+                    }
+                    className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold text-amber-200">
+                    Codename
+                  </label>
+                  <input
+                    type="text"
+                    value={editingStudent.codename}
+                    onChange={(e) =>
+                      setEditingStudent({
+                        ...editingStudent,
+                        codename: e.target.value,
+                      })
+                    }
+                    className="w-32 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = forceRenameStudent(editingStudent.username, {
+                      firstName: editingStudent.firstName,
+                      lastName: editingStudent.lastName,
+                      codename: editingStudent.codename,
+                    });
+                    setStatusMsg({ ok: res.ok, text: res.message });
+                    if (res.ok) setEditingStudent(null);
+                  }}
+                  className="rounded-lg bg-amber-500 px-3.5 py-1.5 font-black text-slate-950 hover:bg-amber-400"
+                >
+                  Save Name
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingStudent(null)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-bold text-slate-300"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             {enrolledStudents.length === 0 ? (
               <p className="text-xs text-slate-400">
                 No students have joined class{" "}
@@ -587,8 +695,28 @@ export default function TeacherStudioPage() {
                       <td className="py-2.5 pr-4 font-bold text-white">
                         {stu.firstName} {stu.lastName}
                       </td>
-                      <td className="py-2.5 pr-4 font-mono text-indigo-300">
-                        {stu.codename}
+                      <td className="py-2.5 pr-4">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-indigo-300">
+                            {stu.codename}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingStudent({
+                                username: stu.username,
+                                firstName: stu.firstName,
+                                lastName: stu.lastName,
+                                codename: stu.codename,
+                              })
+                            }
+                            title="Force change student name or codename"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:border-amber-400"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            Rename
+                          </button>
+                        </div>
                       </td>
                       {myAssignments.map((a) => {
                         const sub = submissions.find(

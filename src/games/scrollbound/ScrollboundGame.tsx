@@ -42,11 +42,24 @@ export function ScrollboundGame({
   controls,
   resetSignal,
 }: ScrollboundGameProps) {
-  const { user, getEquippedCosmetic } = useArcade();
+  const { user, getEquippedCosmetic, hasExpansion } = useArcade();
   const cardTheme = getEquippedCosmetic("cards");
+  const hasHeroPack = hasExpansion("scrollbound-hero-pack");
+
+  const makeInitial = (seed: string) => {
+    const base = createScrollboundGame(seed);
+    if (!hasHeroPack) return base;
+    return {
+      ...base,
+      hp: base.hp + 2,
+      maxHp: base.maxHp + 2,
+      shield: base.shield + 2,
+      attack: base.attack + 1,
+    };
+  };
 
   const [state, setState] = useState<ScrollboundState>(() =>
-    createScrollboundGame(generateShortCode("FOLD"))
+    makeInitial(generateShortCode("FOLD"))
   );
 
   // Online Seed Race state
@@ -68,8 +81,9 @@ export function ScrollboundGame({
   }> | null>(null);
 
   useEffect(() => {
-    setState(createScrollboundGame(generateShortCode("FOLD")));
-  }, [resetSignal]);
+    setState(makeInitial(generateShortCode("FOLD")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetSignal, hasHeroPack]);
 
   useEffect(() => {
     return () => {

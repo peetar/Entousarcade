@@ -67,6 +67,8 @@ const DEFAULT_SETTINGS: ArcadeSettings = {
   musicVolume: 0.45,
   readAloud: false,
   translateLanguage: "en",
+  aiDifficulty: "intermediate",
+  questionEveryNTurns: 2,
 };
 
 function normalizeProfile(
@@ -88,6 +90,7 @@ function normalizeProfile(
       role === "teacher"
         ? p.teacherClassCode || generateShortCode("CLASS")
         : undefined,
+    classMusicMuted: Boolean(p.classMusicMuted),
     joinedClassCodes: Array.isArray(p.joinedClassCodes)
       ? p.joinedClassCodes
       : [],
@@ -156,6 +159,12 @@ interface ArcadeContextValue {
   buyExpansion: (expansionId: string) => { ok: boolean; message: string };
   hasExpansion: (expansionId: string) => boolean;
   myTeacher: UserProfile | null;
+  isTeacherMutedMusic: boolean;
+  toggleClassMusicMute: () => void;
+  forceRenameStudent: (
+    studentUsername: string,
+    patch: { firstName: string; lastName: string; codename: string }
+  ) => { ok: boolean; message: string };
   donateToTeacher: (amount: number) => { ok: boolean; message: string };
   classRooms: ClassRoom[];
   activeClassRoom: ClassRoom | null;
@@ -296,16 +305,38 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Sync chill background music
+  const user = useMemo(() => {
+    if (!currentUsername) return null;
+    return usersMap[currentUsername] || null;
+  }, [currentUsername, usersMap]);
+
+  const myTeacher = useMemo(() => {
+    const teachers = Object.values(usersMap).filter((u) => u.role === "teacher");
+    if (user?.joinedClassCodes?.length) {
+      const matched = teachers.find(
+        (t) =>
+          t.teacherClassCode &&
+          user.joinedClassCodes.includes(t.teacherClassCode.toUpperCase())
+      );
+      if (matched) return matched;
+    }
+    return teachers[0] || null;
+  }, [usersMap, user]);
+
+  const isTeacherMutedMusic = Boolean(
+    user?.role !== "teacher" && myTeacher?.classMusicMuted
+  );
+
+  // Sync chill background music (respects both user mute AND teacher class-wide mute!)
   useEffect(() => {
     if (!isHydrated) return;
     chillMusic.setVolume(settings.musicVolume);
-    if (!settings.musicEnabled) {
+    if (!settings.musicEnabled || isTeacherMutedMusic) {
       chillMusic.stop();
       return;
     }
     const unlockAndStart = () => {
-      if (settings.musicEnabled) {
+      if (settings.musicEnabled && !isTeacherMutedMusic) {
         chillMusic.start(settings.musicVolume);
       }
     };
@@ -315,7 +346,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("pointerdown", unlockAndStart);
       window.removeEventListener("keydown", unlockAndStart);
     };
-  }, [isHydrated, settings.musicEnabled, settings.musicVolume]);
+  }, [isHydrated, settings.musicEnabled, settings.musicVolume, isTeacherMutedMusic]);
 
   const updateSettings = useCallback((patch: Partial<ArcadeSettings>) => {
     setSettings((prev) => {
@@ -332,11 +363,6 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
-
-  const user = useMemo(() => {
-    if (!currentUsername) return null;
-    return usersMap[currentUsername] || null;
-  }, [currentUsername, usersMap]);
 
   const allUsers = useMemo(() => Object.values(usersMap), [usersMap]);
 
@@ -822,18 +848,61 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     [user]
   );
 
-  const myTeacher = useMemo(() => {
-    const teachers = Object.values(usersMap).filter((u) => u.role === "teacher");
-    if (user?.joinedClassCodes?.length) {
-      const matched = teachers.find(
-        (t) =>
-          t.teacherClassCode &&
-          user.joinedClassCodes.includes(t.teacherClassCode.toUpperCase())
-      );
-      if (matched) return matched;
-    }
-    return teachers[0] || null;
-  }, [usersMap, user]);
+  const toggleClassMusicMute = useCallback(() => {
+    if (!user || user.role !== "teacher") return;
+    mutateCurrentUser((cur) => ({
+      ...cur,
+      classMusicMuted: !cur.classMusicMuted,
+    }));
+  }, [user, mutateCurrentUser]);
+
+  const forceRenameStudent = useCallback(
+    (
+      studentUsername: string,
+      patch: { firstName: string; lastName: string; codename: string }
+    ) => {
+      if (!user || user.role !== "teacher") {
+        return { ok: false, message: "Only a Teacher can rename students." };
+      }
+      const oldKey = studentUsername.toLowerCase().trim();
+      const newCode = patch.codename.trim();
+      const newKey = newCode.toLowerCase();
+      if (!newCode) {
+        return { ok: false, message: "Codename cannot be empty." };
+      }
+      if (newKey !== oldKey && usersMap[newKey]) {
+        return {
+          ok: false,
+          message: `Codename "${newCode}" is already taken!`,
+        };
+      }
+      const existing = usersMap[oldKey] || loadLocalUsers()[oldKey];
+      if (!existing) {
+        return { ok: false, message: "Student account not found." };
+      }
+      const updated: UserProfile = {
+        ...normalizeProfile(existing, oldKey),
+        username: newKey,
+        codename: newCode,
+        displayName: newCode,
+        firstName: patch.firstName.trim() || existing.firstName,
+        lastName: patch.lastName.trim(),
+      };
+      setUsersMap((prev) => {
+        const next = { ...prev };
+        if (newKey !== oldKey) delete next[oldKey];
+        next[newKey] = updated;
+        saveLocalUsers(next);
+        return next;
+      });
+      syncProfileToSupabase(updated);
+      return {
+        ok: true,
+        message: `Updated student to ${updated.firstName} ${updated.lastName} (${updated.codename}).`,
+      };
+    },
+    [user, usersMap]
+  );
 
   const donateToTeacher = useCallback(
     (amount: number) => {
@@ -1102,6 +1171,9 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         buyExpansion,
         hasExpansion,
         myTeacher,
+        isTeacherMutedMusic,
+        toggleClassMusicMute,
+        forceRenameStudent,
         donateToTeacher,
         classRooms,
         activeClassRoom,

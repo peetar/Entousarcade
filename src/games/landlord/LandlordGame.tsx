@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowUpDown, Crown, Users } from "lucide-react";
+import { ArrowDownToLine, ArrowUpDown, Crown, Users } from "lucide-react";
 import { GameShellControls } from "@/components/GameShell";
 import { useArcade } from "@/context/ArcadeContext";
 
@@ -121,8 +121,17 @@ function canBeat(candidate: Combo, table: Combo | null): boolean {
   return candidate.mainPower > table.mainPower;
 }
 
-function findBotMove(hand: DdzCard[], table: Combo | null): Combo | null {
+function findBotMove(
+  hand: DdzCard[],
+  table: Combo | null,
+  difficulty: "beginner" | "intermediate" | "hard"
+): Combo | null {
   const sorted = sortDdz(hand);
+  if (sorted.length === 0) return null;
+  if (table && difficulty === "beginner" && Math.random() < 0.35) {
+    return null; // Beginner bots sometimes pass
+  }
+
   const byPower = new Map<number, DdzCard[]>();
   for (const c of sorted) {
     const arr = byPower.get(c.power) || [];
@@ -154,10 +163,12 @@ function findBotMove(hand: DdzCard[], table: Combo | null): Combo | null {
     }
   }
 
-  for (const [, arr] of byPower.entries()) {
-    if (arr.length === 4) {
-      const bomb = classifyCombo(arr);
-      if (bomb && canBeat(bomb, table)) return bomb;
+  if (difficulty !== "beginner") {
+    for (const [, arr] of byPower.entries()) {
+      if (arr.length === 4) {
+        const bomb = classifyCombo(arr);
+        if (bomb && canBeat(bomb, table)) return bomb;
+      }
     }
   }
   return null;
@@ -186,9 +197,10 @@ export function LandlordGame({
     [],
   ]);
   const [kitty, setKitty] = useState<DdzCard[]>([]);
-  const [phase, setPhase] = useState<"three_hearts" | "playing" | "finished">(
-    "three_hearts"
-  );
+  const [bottomCards, setBottomCards] = useState<DdzCard[]>([]);
+  const [phase, setPhase] = useState<
+    "three_hearts" | "discard_three" | "playing" | "finished"
+  >("three_hearts");
   const [threeHeartsHolder, setThreeHeartsHolder] = useState<number>(0);
   const [landlord, setLandlord] = useState<number>(0);
   const [turn, setTurn] = useState<number>(0);
@@ -213,6 +225,7 @@ export function LandlordGame({
 
     setHands([h0, h1, h2]);
     setKitty(bonus3);
+    setBottomCards([]);
     setThreeHeartsHolder(actualHolder);
     setTableCombo(null);
     setLastPlayedBy(null);
@@ -222,76 +235,118 @@ export function LandlordGame({
     if (actualHolder === 0) {
       setPhase("three_hearts");
       setMsg(
-        "♥️ You have the 3 of Hearts! Take the 3 bonus cards to become the Landlord (1v2), or pass them to a Bot!"
+        "♥️ You have the 3 of Hearts! Take the 3 bonus cards to become the Landlord (then put 3 cards on the bottom), or pass!"
       );
     } else {
-      // Bot holding 3♥ automatically takes the 3 bonus cards to become Landlord!
+      // Bot holding 3♥ takes the 3 bonus cards and puts its 3 weakest cards on the bottom!
+      const combined = sortDdz([
+        ...(actualHolder === 1 ? h1 : h2),
+        ...bonus3,
+      ]);
+      const sentToBottom = combined.slice(0, 3);
+      const remaining = combined.slice(3);
       const nextHands: [DdzCard[], DdzCard[], DdzCard[]] = [h0, h1, h2];
-      nextHands[actualHolder] = sortDdz([...nextHands[actualHolder], ...bonus3]);
+      nextHands[actualHolder] = remaining;
+
       setHands(nextHands);
+      setBottomCards(sentToBottom);
       setLandlord(actualHolder);
       setPhase("playing");
       setTurn(actualHolder);
       setMsg(
-        `♥️ Bot ${actualHolder} had the 3 of Hearts and took the 3 bonus cards to become the Landlord!`
+        `♥️ Bot ${actualHolder} had the 3♥, became Landlord, and sent 3 cards to the bottom!`
       );
     }
   }, [resetSignal]);
 
   const handleThreeHeartsDecision = (takeCards: boolean) => {
-    const chosenLandlord = takeCards ? 0 : 1;
-    const nextHands: [DdzCard[], DdzCard[], DdzCard[]] = [
-      [...hands[0]],
-      [...hands[1]],
-      [...hands[2]],
-    ];
-    nextHands[chosenLandlord] = sortDdz([
-      ...nextHands[chosenLandlord],
-      ...kitty,
-    ]);
-    setHands(nextHands);
-    setLandlord(chosenLandlord);
-    setPhase("playing");
-    setTurn(chosenLandlord);
-    setMsg(
-      chosenLandlord === 0
-        ? `👑 You took the 3 bonus cards (${kitty
-            .map((c) => c.label + c.suit)
-            .join(" ")}) and are the Landlord! Lead any combo.`
-        : `🌾 You passed the 3 cards to Bot 1 (Landlord). You & Bot 2 are Farmers!`
-    );
+    if (takeCards) {
+      const nextHands: [DdzCard[], DdzCard[], DdzCard[]] = [
+        sortDdz([...hands[0], ...kitty]),
+        [...hands[1]],
+        [...hands[2]],
+      ];
+      setHands(nextHands);
+      setLandlord(0);
+      setSelectedIds([]);
+      setPhase("discard_three");
+      setMsg(
+        `👑 You took the 3 bonus cards (${kitty
+          .map((c) => c.label + c.suit)
+          .join(" ")})! Select 3 cards to send to the bottom.`
+      );
+    } else {
+      const combined = sortDdz([...hands[1], ...kitty]);
+      const sentToBottom = combined.slice(0, 3);
+      const remaining = combined.slice(3);
+      const nextHands: [DdzCard[], DdzCard[], DdzCard[]] = [
+        [...hands[0]],
+        remaining,
+        [...hands[2]],
+      ];
+      setHands(nextHands);
+      setBottomCards(sentToBottom);
+      setLandlord(1);
+      setPhase("playing");
+      setTurn(1);
+      setMsg(
+        "🌾 You passed! Bot 1 became Landlord (sent 3 cards to the bottom). You & Bot 2 are Farmers!"
+      );
+    }
   };
 
-  // Sweep/collect animation when play returns to lastPlayedBy (everyone else passed!)
+  const handleConfirmBottomThree = () => {
+    if (phase !== "discard_three" || selectedIds.length !== 3) return;
+    const ids = new Set(selectedIds);
+    const chosenBottom = hands[0].filter((c) => ids.has(c.id));
+    const remaining = hands[0].filter((c) => !ids.has(c.id));
+    setHands([remaining, hands[1], hands[2]]);
+    setBottomCards(chosenBottom);
+    setSelectedIds([]);
+    setPhase("playing");
+    setTurn(0);
+    setMsg("👑 3 cards sent to the bottom! You lead first — play any combo.");
+  };
+
+  // FIXED: Sweep/collect animation when play returns to lastPlayedBy!
+  // Note: collectingTo is NOT in the dependency array so setting it does NOT cancel the timeout!
   useEffect(() => {
     if (
       phase !== "playing" ||
       tableCombo === null ||
       lastPlayedBy === null ||
-      turn !== lastPlayedBy ||
-      collectingTo !== null
+      turn !== lastPlayedBy
     ) {
       return;
     }
-    setCollectingTo(lastPlayedBy);
+    const winnerSeat = lastPlayedBy;
+    setCollectingTo(winnerSeat);
     setMsg(
       `✨ Everyone passed — ${
-        lastPlayedBy === 0 ? "You take" : `Bot ${lastPlayedBy} takes`
-      } control of the table!`
+        winnerSeat === 0 ? "You take" : `Bot ${winnerSeat} takes`
+      } control of the table! Play any combo.`
     );
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setCollectingTo(null);
       setTableCombo(null);
+      setLastPlayedBy(null);
     }, 650);
-    return () => clearTimeout(timer);
-  }, [turn, lastPlayedBy, tableCombo, phase, collectingTo]);
+    return () => window.clearTimeout(timer);
+  }, [turn, lastPlayedBy, tableCombo, phase]);
 
   // Bot turns (seats 1 and 2)
   useEffect(() => {
     if (phase !== "playing" || turn === 0 || collectingTo !== null) return;
-    const timer = setTimeout(() => {
+    // If play just returned to this bot after everyone passed, wait for the sweep effect to clear tableCombo first
+    if (tableCombo !== null && lastPlayedBy === turn) return;
+
+    const timer = window.setTimeout(() => {
       const effectiveTable = lastPlayedBy === turn ? null : tableCombo;
-      const move = findBotMove(hands[turn], effectiveTable);
+      const move = findBotMove(
+        hands[turn],
+        effectiveTable,
+        controls.aiDifficulty
+      );
       if (move) {
         const ids = new Set(move.cards.map((c) => c.id));
         const nextHands = hands.map((h, i) =>
@@ -331,8 +386,8 @@ export function LandlordGame({
         setMsg(`Bot ${turn} passed.`);
       }
       setTurn((t) => (t + 1) % 3);
-    }, 850);
-    return () => clearTimeout(timer);
+    }, 800);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turn, phase, hands, tableCombo, lastPlayedBy, collectingTo]);
 
@@ -448,7 +503,7 @@ export function LandlordGame({
         })}
       </div>
 
-      {/* 3 of Hearts Landlord Decision OR Active Table */}
+      {/* 3♥ Decision OR Discard 3 to Bottom OR Active Table */}
       {phase === "three_hearts" ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/25 p-6 text-center">
           <div className="flex items-center gap-2 text-base font-black text-rose-300">
@@ -474,12 +529,26 @@ export function LandlordGame({
             </button>
           </div>
         </div>
+      ) : phase === "discard_three" ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-950/25 p-6 text-center">
+          <div className="flex items-center gap-2 text-base font-black text-amber-300">
+            <ArrowDownToLine className="h-5 w-5" />
+            Send 3 Cards to the Bottom ({selectedIds.length}/3 selected)
+          </div>
+          <p className="max-w-md text-xs text-slate-300">{msg}</p>
+          <button
+            type="button"
+            disabled={selectedIds.length !== 3}
+            onClick={handleConfirmBottomThree}
+            className="rounded-xl bg-amber-500 px-6 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+          >
+            Put 3 Selected Cards on the Bottom ({selectedIds.length}/3)
+          </button>
+        </div>
       ) : (
         <div className="flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/60 via-slate-950 to-slate-950 p-5">
           <div className="text-xs font-bold text-amber-300">
-            3 Bonus Cards Taken by{" "}
-            {landlord === 0 ? "You" : `Bot ${landlord}`}:{" "}
-            {kitty.map((c) => c.label + c.suit).join(" ")}
+            3 Bottom Cards Set Aside: {bottomCards.length} hidden cards
           </div>
 
           <div
@@ -605,11 +674,11 @@ export function LandlordGame({
               key={c.id}
               type="button"
               onClick={() =>
-                setSelectedIds((prev) =>
-                  prev.includes(c.id)
-                    ? prev.filter((x) => x !== c.id)
-                    : [...prev, c.id]
-                )
+                setSelectedIds((prev) => {
+                  if (prev.includes(c.id)) return prev.filter((x) => x !== c.id);
+                  if (phase === "discard_three" && prev.length >= 3) return prev;
+                  return [...prev, c.id];
+                })
               }
               className={`flex h-24 w-14 sm:w-16 flex-col items-center justify-between rounded-xl border-2 p-1.5 shadow transition ${
                 isSel
