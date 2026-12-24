@@ -31,12 +31,20 @@ export default function CheckoutStationPage() {
     buyExpansion,
     hasExpansion,
     myTeacher,
+    myTeachers,
     donateToTeacher,
     openAuthModal,
   } = useArcade();
 
-  const teacherDisplayName = myTeacher
-    ? `${myTeacher.firstName} ${myTeacher.lastName}`.trim() || myTeacher.codename
+  const [selectedTeacherUser, setSelectedTeacherUser] = useState<string>("");
+  const activeDonateTeacher =
+    myTeachers.find((t) => t.username === selectedTeacherUser) ||
+    myTeachers[0] ||
+    myTeacher;
+
+  const teacherDisplayName = activeDonateTeacher
+    ? `${activeDonateTeacher.firstName} ${activeDonateTeacher.lastName}`.trim() ||
+      activeDonateTeacher.codename
     : null;
 
   const [filter, setFilter] = useState<CosmeticCategory | "all" | "expansions">(
@@ -133,20 +141,34 @@ export default function CheckoutStationPage() {
             </h2>
             <p className="text-xs text-slate-300">
               {teacherDisplayName
-                ? `Points go straight into ${teacherDisplayName}'s account (${myTeacher?.tryckPoints ?? 0} Tryck Pts) so they can unlock class decks & expansions!`
+                ? `Points go straight into ${teacherDisplayName}'s account (${activeDonateTeacher?.tryckPoints ?? 0} Tryck Pts) so they can unlock class decks & expansions!`
                 : "Join your teacher's class using their Classroom Code on the Hub so donations go straight to their account."}
             </p>
           </div>
         </div>
         {user?.role !== "teacher" && (
           <div className="flex flex-wrap items-center gap-2">
+            {myTeachers.length > 1 && (
+              <select
+                aria-label="Choose teacher to donate to"
+                value={activeDonateTeacher?.username || ""}
+                onChange={(e) => setSelectedTeacherUser(e.target.value)}
+                className="rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-200"
+              >
+                {myTeachers.map((t) => (
+                  <option key={t.username} value={t.username}>
+                    {`${t.firstName} ${t.lastName}`.trim() || t.codename}
+                  </option>
+                ))}
+              </select>
+            )}
             {[25, 50, 100].map((amt) => (
               <button
                 key={amt}
                 type="button"
-                disabled={!myTeacher}
+                disabled={!activeDonateTeacher}
                 onClick={() => {
-                  const res = donateToTeacher(amt);
+                  const res = donateToTeacher(amt, activeDonateTeacher?.username);
                   showToast(res.ok, res.message);
                 }}
                 className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"

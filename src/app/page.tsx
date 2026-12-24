@@ -31,6 +31,8 @@ export default function HomePage() {
     selectDeckByCode,
     joinClassRoom,
     joinTeacherClass,
+    leaveTeacherClass,
+    myTeachers,
     assignments,
     submissions,
     openAuthModal,
@@ -191,6 +193,41 @@ export default function HomePage() {
               >
                 {codeMsg.text}
               </p>
+            )}
+            {user && user.joinedClassCodes.length > 0 && (
+              <div className="mt-3 border-t border-slate-800 pt-2.5">
+                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Joined Classes ({user.joinedClassCodes.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {user.joinedClassCodes.map((cc) => {
+                    const t = myTeachers.find(
+                      (x) => x.teacherClassCode?.toUpperCase() === cc.toUpperCase()
+                    );
+                    const label = t
+                      ? `${t.firstName} ${t.lastName}`.trim() || t.codename
+                      : cc;
+                    return (
+                      <span
+                        key={cc}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2 py-1 text-[11px] font-bold text-indigo-200"
+                      >
+                        <span>
+                          {label} ({cc})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => leaveTeacherClass(cc)}
+                          title={`Leave ${label}'s class`}
+                          className="text-slate-400 hover:text-rose-400"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         </div>

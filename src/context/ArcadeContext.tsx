@@ -137,6 +137,7 @@ interface ArcadeContextValue {
   joinTeacherClass: (
     classCode: string
   ) => Promise<{ ok: boolean; message: string; teacherName?: string }>;
+  leaveTeacherClass: (classCode: string) => void;
   assignments: DeckAssignment[];
   submissions: AssignmentSubmission[];
   createAssignment: (input: {
@@ -159,13 +160,17 @@ interface ArcadeContextValue {
   buyExpansion: (expansionId: string) => { ok: boolean; message: string };
   hasExpansion: (expansionId: string) => boolean;
   myTeacher: UserProfile | null;
+  myTeachers: UserProfile[];
   isTeacherMutedMusic: boolean;
   toggleClassMusicMute: () => void;
   forceRenameStudent: (
     studentUsername: string,
     patch: { firstName: string; lastName: string; codename: string }
   ) => { ok: boolean; message: string };
-  donateToTeacher: (amount: number) => { ok: boolean; message: string };
+  donateToTeacher: (
+    amount: number,
+    teacherUsername?: string
+  ) => { ok: boolean; message: string };
   classRooms: ClassRoom[];
   activeClassRoom: ClassRoom | null;
   createClassRoom: (opts: {
@@ -310,21 +315,27 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     return usersMap[currentUsername] || null;
   }, [currentUsername, usersMap]);
 
-  const myTeacher = useMemo(() => {
+  const myTeachers = useMemo(() => {
     const teachers = Object.values(usersMap).filter((u) => u.role === "teacher");
     if (user?.joinedClassCodes?.length) {
-      const matched = teachers.find(
+      return teachers.filter(
         (t) =>
           t.teacherClassCode &&
           user.joinedClassCodes.includes(t.teacherClassCode.toUpperCase())
       );
-      if (matched) return matched;
     }
-    return teachers[0] || null;
+    return [];
   }, [usersMap, user]);
 
+  const myTeacher = useMemo(() => {
+    if (myTeachers.length > 0) return myTeachers[0];
+    const teachers = Object.values(usersMap).filter((u) => u.role === "teacher");
+    return teachers[0] || null;
+  }, [myTeachers, usersMap]);
+
   const isTeacherMutedMusic = Boolean(
-    user?.role !== "teacher" && myTeacher?.classMusicMuted
+    user?.role !== "teacher" &&
+      (myTeachers.some((t) => t.classMusicMuted) || myTeacher?.classMusicMuted)
   );
 
   // Sync chill background music (respects both user mute AND teacher class-wide mute!)
@@ -569,11 +580,24 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         `${teacher.firstName} ${teacher.lastName}`.trim() || teacher.codename;
       return {
         ok: true,
-        message: `Joined ${tName}'s Class (${norm})! Check your Assigned Practices below.`,
+        message: `Joined ${tName}'s Class (${norm})! You can join as many classes as you need.`,
         teacherName: tName,
       };
     },
     [user, usersMap, mutateCurrentUser]
+  );
+
+  const leaveTeacherClass = useCallback(
+    (classCode: string) => {
+      const norm = classCode.trim().toUpperCase();
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        joinedClassCodes: cur.joinedClassCodes.filter(
+          (c) => c.toUpperCase() !== norm
+        ),
+      }));
+    },
+    [mutateCurrentUser]
   );
 
   const createAssignment = useCallback(
@@ -905,19 +929,22 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const donateToTeacher = useCallback(
-    (amount: number) => {
+    (amount: number, teacherUsername?: string) => {
       if (!user) {
         setIsAuthModalOpen(true);
         return { ok: false, message: "Sign in first to donate!" };
       }
-      if (!myTeacher) {
+      const targetTeacher = teacherUsername
+        ? usersMap[teacherUsername.toLowerCase()] || myTeacher
+        : myTeacher;
+      if (!targetTeacher) {
         return {
           ok: false,
           message:
             "Join your teacher's class using their Classroom Code first so Tryck Points go straight to their account!",
         };
       }
-      if (myTeacher.username === user.username) {
+      if (targetTeacher.username === user.username) {
         return { ok: false, message: "You can't donate to your own account!" };
       }
       if (amount <= 0 || user.tryckPoints < amount) {
@@ -925,13 +952,14 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       }
 
       const teacherName =
-        `${myTeacher.firstName} ${myTeacher.lastName}`.trim() ||
-        myTeacher.codename;
+        `${targetTeacher.firstName} ${targetTeacher.lastName}`.trim() ||
+        targetTeacher.codename;
 
       setUsersMap((prev) => {
         const stuBase = prev[user.username] || loadLocalUsers()[user.username];
         const teachBase =
-          prev[myTeacher.username] || loadLocalUsers()[myTeacher.username];
+          prev[targetTeacher.username] ||
+          loadLocalUsers()[targetTeacher.username];
         if (!stuBase || !teachBase) return prev;
 
         const updatedStu: UserProfile = {
@@ -939,13 +967,13 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
           tryckPoints: Math.max(0, stuBase.tryckPoints - amount),
         };
         const updatedTeach: UserProfile = {
-          ...normalizeProfile(teachBase, myTeacher.username),
+          ...normalizeProfile(teachBase, targetTeacher.username),
           tryckPoints: teachBase.tryckPoints + amount,
         };
         const next = {
           ...prev,
           [user.username]: updatedStu,
-          [myTeacher.username]: updatedTeach,
+          [targetTeacher.username]: updatedTeach,
         };
         saveLocalUsers(next);
         syncProfileToSupabase(updatedStu);
@@ -958,7 +986,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         message: `Sent ${amount} Tryck Points directly to ${teacherName}'s account!`,
       };
     },
-    [user, myTeacher]
+    [user, myTeacher, usersMap]
   );
 
   const createClassRoom = useCallback(
@@ -1159,6 +1187,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         loginWithCodename,
         signOut,
         joinTeacherClass,
+        leaveTeacherClass,
         assignments,
         submissions,
         createAssignment,
@@ -1171,6 +1200,7 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         buyExpansion,
         hasExpansion,
         myTeacher,
+        myTeachers,
         isTeacherMutedMusic,
         toggleClassMusicMute,
         forceRenameStudent,
