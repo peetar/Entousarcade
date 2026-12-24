@@ -66,18 +66,45 @@ export interface EquippedCosmetics {
 
 export interface UserProfile {
   id: string;
+  /** Unique login handle (codename, stored lowercase) */
   username: string;
+  codename: string;
+  firstName: string;
+  lastName: string;
+  passwordHash: string;
   displayName: string;
   role: UserRole;
+  /** Permanent Classroom Code owned by a teacher (e.g. ENT-4821) */
+  teacherClassCode?: string;
+  /** Teacher Classroom Code(s) a student has joined */
+  joinedClassCodes: string[];
   tryckPoints: number;
   totalCorrect: number;
   totalAnswered: number;
   gamesWon: number;
   unlockedCosmetics: string[];
   unlockedExpansions: string[];
-  /** Number of standard card decks owned (starts at 1; 2+ unlocks Canasta & Tic and raises player cap in Go Fish & Tic) */
   cardDecksOwned: number;
   equipped: EquippedCosmetics;
+}
+
+export interface DeckAssignment {
+  id: string;
+  teacherClassCode: string;
+  teacherName: string;
+  deckId: string;
+  title: string;
+  requiredCompletions: number;
+  createdAt: string;
+}
+
+export interface AssignmentSubmission {
+  assignmentId: string;
+  studentCodename: string;
+  completions: number;
+  questionsAnswered: number;
+  questionsCorrect: number;
+  lastPlayedAt: string;
 }
 
 export interface GameMetadata {

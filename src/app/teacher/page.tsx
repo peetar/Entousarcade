@@ -4,11 +4,13 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
+  ClipboardCheck,
   Copy,
   Crown,
   Download,
   FileJson,
   GraduationCap,
+  Lock,
   Play,
   Plus,
   StopCircle,
@@ -54,11 +56,22 @@ export default function TeacherStudioPage() {
     deleteDeck,
     setActiveDeckId,
     user,
+    allUsers,
+    openAuthModal,
+    assignments,
+    submissions,
+    createAssignment,
+    deleteAssignment,
     classRooms,
     createClassRoom,
     endClassRoom,
   } = useArcade();
-  const [tab, setTab] = useState<"room" | "json" | "builder">("room");
+  const [tab, setTab] = useState<"grades" | "room" | "json" | "builder">("grades");
+
+  // Assignment form state
+  const [asgnDeckId, setAsgnDeckId] = useState(decks[0]?.id || "deck-cusd-ela-6");
+  const [asgnTitle, setAsgnTitle] = useState("");
+  const [asgnRequired, setAsgnRequired] = useState(3);
 
   // Classroom Room Creator state
   const [roomDeckId, setRoomDeckId] = useState(decks[0]?.id || "deck-quick-test");
@@ -206,30 +219,128 @@ export default function TeacherStudioPage() {
     setTimeout(() => setCopiedCode(null), 1600);
   };
 
+  // Teacher-only access gate
+  if (!user || user.role !== "teacher") {
+    return (
+      <div className="mx-auto max-w-lg rounded-3xl border border-amber-500/40 bg-slate-900/95 p-10 text-center shadow-2xl">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300">
+          <Lock className="h-7 w-7" />
+        </div>
+        <h1 className="mt-4 text-2xl font-black text-white">
+          Teacher Studio — Teachers Only
+        </h1>
+        <p className="mt-2 text-sm text-slate-300">
+          You must be signed in with a <strong>Teacher account</strong> to
+          manage Practice decks, assign work, host Classroom Rooms, and view the
+          Gradebook.
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={openAuthModal}
+            className="rounded-xl bg-amber-500 px-6 py-3 text-sm font-black text-slate-950 hover:bg-amber-400"
+          >
+            Open Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push("/")}
+            className="rounded-xl border border-slate-700 bg-slate-950 px-5 py-3 text-sm font-bold text-slate-300 hover:text-white"
+          >
+            Back to Arcade
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const myClassCode = user.teacherClassCode || "CLASS-0000";
+  const myAssignments = assignments.filter(
+    (a) => a.teacherClassCode === myClassCode
+  );
+  const enrolledStudents = allUsers.filter(
+    (u) => u.role === "student" && u.joinedClassCodes.includes(myClassCode)
+  );
+
+  const exportGradebookCsv = () => {
+    const headers = [
+      "First Name",
+      "Last Name",
+      "Codename",
+      ...myAssignments.map(
+        (a) => `${a.title} (Req: ${a.requiredCompletions})`
+      ),
+    ];
+    const rows = enrolledStudents.map((stu) => {
+      const cells = myAssignments.map((a) => {
+        const sub = submissions.find(
+          (s) =>
+            s.assignmentId === a.id &&
+            s.studentCodename.toLowerCase() === stu.username
+        );
+        const done = sub?.completions || 0;
+        const pct = Math.min(100, Math.round((done / a.requiredCompletions) * 100));
+        return `${done}/${a.requiredCompletions} (${pct}%)`;
+      });
+      return [stu.firstName, stu.lastName, stu.codename, ...cells];
+    });
+    const csv = [headers, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `entous-gradebook-${myClassCode}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-indigo-500/30 bg-gradient-to-r from-indigo-950/80 via-slate-900 to-slate-950 p-6">
         <div>
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-300">
             <GraduationCap className="h-4 w-4" />
-            Mr. Entous&apos;s Dashboard
+            {user.firstName} {user.lastName}&apos;s Dashboard
           </div>
           <h1 className="text-2xl font-black text-white sm:text-3xl">
             Teacher Studio
           </h1>
           <p className="mt-1 text-sm text-slate-300">
-            Import JSON question decks in seconds, set wrong-answer rules, or
-            build new Practices right in the app.
+            Share your Classroom Code so students enroll, assign Practice decks
+            with required completions, and grade progress live.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleDownloadTemplate}
-          className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
-        >
-          <Download className="h-4 w-4" />
-          Download JSON Template
-        </button>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="rounded-2xl border border-amber-500/40 bg-slate-950/90 px-4 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              Your Classroom Code
+            </div>
+            <button
+              type="button"
+              onClick={() => copyCode(myClassCode)}
+              className="mt-0.5 inline-flex items-center gap-2 font-mono text-lg font-black text-white hover:text-amber-300"
+            >
+              {myClassCode}
+              <Copy className="h-4 w-4 text-amber-400" />
+            </button>
+            {copiedCode === myClassCode && (
+              <div className="text-[10px] font-bold text-emerald-400">
+                Copied!
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadTemplate}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25"
+          >
+            <Download className="h-4 w-4" />
+            JSON Template
+          </button>
+        </div>
       </div>
 
       {statusMsg && (
@@ -247,6 +358,18 @@ export default function TeacherStudioPage() {
 
       {/* Mode Tabs */}
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setTab("grades")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+            tab === "grades"
+              ? "bg-emerald-500 text-slate-950"
+              : "border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
+          }`}
+        >
+          <ClipboardCheck className="h-4 w-4" />
+          Assignments &amp; Gradebook
+        </button>
         <button
           type="button"
           onClick={() => setTab("room")}
@@ -285,7 +408,214 @@ export default function TeacherStudioPage() {
         </button>
       </div>
 
-      {tab === "room" ? (
+      {tab === "grades" ? (
+        <div className="space-y-5">
+          {/* Assign Deck Form */}
+          <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-slate-900/85 p-5">
+            <div>
+              <h2 className="text-base font-extrabold text-white">
+                Assign a Practice Deck to Your Class ({myClassCode})
+              </h2>
+              <p className="text-xs text-slate-400">
+                Students who entered your Classroom Code will see this
+                assignment right on their Hub, and every completed game
+                automatically updates your Gradebook!
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Practice Deck
+                </label>
+                <select
+                  value={asgnDeckId}
+                  onChange={(e) => setAsgnDeckId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white"
+                >
+                  {decks.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title} ({d.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Assignment Title
+                </label>
+                <input
+                  type="text"
+                  value={asgnTitle}
+                  onChange={(e) => setAsgnTitle(e.target.value)}
+                  placeholder="e.g. Week 5 Ancient Greece Review"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Required Games Completed
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={25}
+                  value={asgnRequired}
+                  onChange={(e) => setAsgnRequired(Number(e.target.value) || 1)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-bold text-emerald-300"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const deckObj = decks.find((d) => d.id === asgnDeckId);
+                  const res = createAssignment({
+                    deckId: asgnDeckId,
+                    title: asgnTitle.trim() || deckObj?.title || "Practice",
+                    requiredCompletions: asgnRequired,
+                  });
+                  setStatusMsg({ ok: res.ok, text: res.message });
+                  if (res.ok) setAsgnTitle("");
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
+              >
+                <Plus className="h-4 w-4" />
+                Assign Deck to Class
+              </button>
+            </div>
+          </div>
+
+          {/* Active Assignments List */}
+          {myAssignments.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-300">
+                  Assigned Decks ({myAssignments.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={exportGradebookCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Gradebook CSV
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {myAssignments.map((a) => {
+                  const d = decks.find((x) => x.id === a.deckId);
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 text-xs"
+                    >
+                      <div>
+                        <div className="font-extrabold text-white">
+                          {a.title}
+                        </div>
+                        <div className="text-slate-400">
+                          Deck: {d?.title || a.deckId} • Required:{" "}
+                          <strong className="text-emerald-300">
+                            {a.requiredCompletions}× games
+                          </strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteAssignment(a.id)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-400"
+                        title="Delete assignment"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Live Gradebook Table */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+            <h3 className="mb-3 text-sm font-extrabold text-white">
+              Class Gradebook ({enrolledStudents.length} Enrolled Student
+              {enrolledStudents.length === 1 ? "" : "s"})
+            </h3>
+            {enrolledStudents.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No students have joined class{" "}
+                <strong className="font-mono text-amber-300">
+                  {myClassCode}
+                </strong>{" "}
+                yet. Share your Classroom Code so students can join on the Hub!
+              </p>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400">
+                    <th className="py-2 pr-4 font-bold">Student</th>
+                    <th className="py-2 pr-4 font-bold">Codename</th>
+                    {myAssignments.map((a) => (
+                      <th key={a.id} className="py-2 pr-4 font-bold">
+                        {a.title} ({a.requiredCompletions}×)
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {enrolledStudents.map((stu) => (
+                    <tr
+                      key={stu.username}
+                      className="border-b border-slate-800/60"
+                    >
+                      <td className="py-2.5 pr-4 font-bold text-white">
+                        {stu.firstName} {stu.lastName}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-indigo-300">
+                        {stu.codename}
+                      </td>
+                      {myAssignments.map((a) => {
+                        const sub = submissions.find(
+                          (s) =>
+                            s.assignmentId === a.id &&
+                            s.studentCodename.toLowerCase() === stu.username
+                        );
+                        const done = sub?.completions || 0;
+                        const complete = done >= a.requiredCompletions;
+                        const acc =
+                          sub && sub.questionsAnswered > 0
+                            ? Math.round(
+                                (sub.questionsCorrect / sub.questionsAnswered) *
+                                  100
+                              )
+                            : null;
+                        return (
+                          <td key={a.id} className="py-2.5 pr-4">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold ${
+                                complete
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : done > 0
+                                    ? "bg-amber-500/20 text-amber-300"
+                                    : "bg-slate-800 text-slate-400"
+                              }`}
+                            >
+                              {complete ? "✅" : done > 0 ? "🟡" : "⬜"}{" "}
+                              {done}/{a.requiredCompletions}
+                              {acc !== null ? ` (${acc}% acc)` : ""}
+                            </span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      ) : tab === "room" ? (
         <div className="space-y-5">
           <div className="space-y-4 rounded-2xl border border-amber-500/30 bg-slate-900/85 p-5">
             <div>

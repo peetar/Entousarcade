@@ -54,10 +54,12 @@ export function Navbar() {
               <ShoppingBag className="h-4 w-4" />
               Checkout Station
             </Link>
-            <Link href="/teacher" className={navLinkClass("/teacher")}>
-              <GraduationCap className="h-4 w-4" />
-              Teacher Studio
-            </Link>
+            {user?.role === "teacher" && (
+              <Link href="/teacher" className={navLinkClass("/teacher")}>
+                <GraduationCap className="h-4 w-4" />
+                Teacher Studio
+              </Link>
+            )}
           </nav>
         </div>
 
@@ -147,10 +149,12 @@ export function Navbar() {
           <ShoppingBag className="h-4 w-4" />
           Shop
         </Link>
-        <Link href="/teacher" className={navLinkClass("/teacher")}>
-          <GraduationCap className="h-4 w-4" />
-          Teacher
-        </Link>
+        {user?.role === "teacher" && (
+          <Link href="/teacher" className={navLinkClass("/teacher")}>
+            <GraduationCap className="h-4 w-4" />
+            Teacher
+          </Link>
+        )}
       </nav>
     </header>
   );

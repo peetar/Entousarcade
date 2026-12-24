@@ -30,6 +30,9 @@ export default function HomePage() {
     setActiveDeckId,
     selectDeckByCode,
     joinClassRoom,
+    joinTeacherClass,
+    assignments,
+    submissions,
     openAuthModal,
   } = useArcade();
 
@@ -46,7 +49,15 @@ export default function HomePage() {
   const handleCodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = codeInput.trim().toUpperCase();
-    // 1. Check if it's a Teacher Classroom Room Code (CLS-XXXX)
+    // 1. Check Teacher Classroom Enrollment Code (CLASS-XXXX)
+    if (cleaned.startsWith("CLASS-")) {
+      const res = joinTeacherClass(cleaned);
+      setCodeMsg({ ok: res.ok, text: res.message });
+      if (res.ok) setCodeInput("");
+      return;
+    }
+
+    // 2. Check Live Classroom Room Code (CLS-XXXX)
     const room = joinClassRoom(cleaned);
     if (room) {
       setCodeMsg({
@@ -58,7 +69,7 @@ export default function HomePage() {
       return;
     }
 
-    // 2. Otherwise check Practice Deck Code
+    // 3. Otherwise check Practice Deck Code
     const found = selectDeckByCode(cleaned);
     if (found) {
       setCodeMsg({ ok: true, text: `Loaded Practice: ${found.title}!` });
@@ -67,10 +78,18 @@ export default function HomePage() {
     } else {
       setCodeMsg({
         ok: false,
-        text: "No Practice or Classroom Room found with that code. Try YES-000, ELA-601, ANC-602, or a CLS-XXXX room code.",
+        text: "No Class, Room, or Practice found with that code. Try CLASS-XXXX, CLS-XXXX, YES-000, ELA-601, or ANC-602.",
       });
     }
   };
+
+  const myAssignedPractices = user
+    ? assignments.filter(
+        (a) =>
+          user.joinedClassCodes.includes(a.teacherClassCode) ||
+          user.teacherClassCode === a.teacherClassCode
+      )
+    : [];
 
   return (
     <div className="space-y-8">
@@ -131,13 +150,15 @@ export default function HomePage() {
                 <ShoppingBag className="h-4 w-4 text-amber-400" />
                 Checkout Station
               </Link>
-              <Link
-                href="/teacher"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:border-indigo-400/50 hover:text-indigo-200"
-              >
-                <GraduationCap className="h-4 w-4 text-indigo-400" />
-                Teacher Studio
-              </Link>
+              {user?.role === "teacher" && (
+                <Link
+                  href="/teacher"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:border-indigo-400/50 hover:text-indigo-200"
+                >
+                  <GraduationCap className="h-4 w-4 text-indigo-400" />
+                  Teacher Studio
+                </Link>
+              )}
             </div>
           </div>
 
@@ -145,14 +166,14 @@ export default function HomePage() {
           <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-950/80 p-4">
             <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-300">
               <KeyRound className="h-3.5 w-3.5" />
-              Enter Classroom Room or Practice Code
+              Join Teacher Class, Room, or Practice
             </div>
             <form onSubmit={handleCodeSubmit} className="flex gap-2">
               <input
                 type="text"
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="CLS-XXXX or ELA-601"
+                placeholder="CLASS-XXXX, CLS-XXXX, ELA-601"
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm uppercase text-white placeholder-slate-500 outline-none focus:border-indigo-500"
               />
               <button
@@ -174,6 +195,81 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Student Assigned Practices Section */}
+      {myAssignedPractices.length > 0 && (
+        <section className="space-y-3 rounded-3xl border border-emerald-500/35 bg-emerald-950/20 p-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+              Your Assigned Class Practices
+            </h2>
+            <p className="text-xs text-slate-300">
+              Finish the required number of games using each assigned deck to
+              get full credit in your teacher&apos;s Gradebook!
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {myAssignedPractices.map((asgn) => {
+              const sub = submissions.find(
+                (s) =>
+                  s.assignmentId === asgn.id &&
+                  s.studentCodename.toLowerCase() === user?.username
+              );
+              const done = sub?.completions || 0;
+              const pct = Math.min(
+                100,
+                Math.round((done / asgn.requiredCompletions) * 100)
+              );
+              const complete = done >= asgn.requiredCompletions;
+              return (
+                <div
+                  key={asgn.id}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-slate-950/80 p-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-emerald-300">
+                        {asgn.teacherName} • {asgn.teacherClassCode}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          complete
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-500/20 text-amber-300"
+                        }`}
+                      >
+                        {complete
+                          ? "✅ Complete!"
+                          : `${done} / ${asgn.requiredCompletions} Games`}
+                      </span>
+                    </div>
+                    <h3 className="mt-1 text-sm font-extrabold text-white">
+                      {asgn.title}
+                    </h3>
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDeckId(asgn.deckId);
+                      setPickerOpen(true);
+                    }}
+                    className="self-end rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                  >
+                    {complete ? "Play Again" : "Start Assigned Practice →"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Step 1: Pick Active Practice Deck */}
       <section className="space-y-3">

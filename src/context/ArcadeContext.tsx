@@ -28,15 +28,18 @@ import {
   saveCurrentUsername,
   saveCustomDecks,
   saveLocalUsers,
+  simpleHashPassword,
   syncDeckToSupabase,
   syncProfileToSupabase,
 } from "@/lib/storage";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   ArcadeSettings,
+  AssignmentSubmission,
   ClassRoom,
   CosmeticCategory,
   CosmeticItem,
+  DeckAssignment,
   QuestionDeck,
   UserProfile,
   UserRole,
@@ -46,6 +49,8 @@ const SETTINGS_KEY = "entous_arcade_settings_v1";
 const CLASSROOMS_KEY = "entous_arcade_classrooms_v1";
 const ACTIVE_CLASSROOM_KEY = "entous_arcade_active_classroom_v1";
 const TEACHER_TREASURY_KEY = "entous_arcade_teacher_treasury_v1";
+const ASSIGNMENTS_KEY = "entous_arcade_assignments_v1";
+const SUBMISSIONS_KEY = "entous_arcade_submissions_v1";
 
 const DEFAULT_SETTINGS: ArcadeSettings = {
   musicEnabled: true,
@@ -54,12 +59,28 @@ const DEFAULT_SETTINGS: ArcadeSettings = {
   translateLanguage: "en",
 };
 
-function normalizeProfile(p: Partial<UserProfile>, fallbackKey: string): UserProfile {
+function normalizeProfile(
+  p: Partial<UserProfile>,
+  fallbackKey: string
+): UserProfile {
+  const role: UserRole = p.role || "student";
+  const codename = p.codename || p.displayName || fallbackKey;
   return {
     id: p.id || `local-${fallbackKey}`,
     username: (p.username || fallbackKey).toLowerCase().trim(),
-    displayName: p.displayName || fallbackKey,
-    role: p.role || "student",
+    codename,
+    firstName: p.firstName || codename,
+    lastName: p.lastName || "",
+    passwordHash: p.passwordHash || "",
+    displayName: p.displayName || codename,
+    role,
+    teacherClassCode:
+      role === "teacher"
+        ? p.teacherClassCode || generateShortCode("CLASS")
+        : undefined,
+    joinedClassCodes: Array.isArray(p.joinedClassCodes)
+      ? p.joinedClassCodes
+      : [],
     tryckPoints: typeof p.tryckPoints === "number" ? p.tryckPoints : 100,
     totalCorrect: p.totalCorrect || 0,
     totalAnswered: p.totalAnswered || 0,
@@ -70,7 +91,8 @@ function normalizeProfile(p: Partial<UserProfile>, fallbackKey: string): UserPro
     unlockedExpansions: Array.isArray(p.unlockedExpansions)
       ? p.unlockedExpansions
       : [],
-    cardDecksOwned: typeof p.cardDecksOwned === "number" ? p.cardDecksOwned : 1,
+    cardDecksOwned:
+      typeof p.cardDecksOwned === "number" ? p.cardDecksOwned : 1,
     equipped: {
       ...DEFAULT_EQUIPPED,
       ...(p.equipped || {}),
@@ -80,14 +102,40 @@ function normalizeProfile(p: Partial<UserProfile>, fallbackKey: string): UserPro
 
 interface ArcadeContextValue {
   user: UserProfile | null;
+  allUsers: UserProfile[];
   isHydrated: boolean;
   isCloudEnabled: boolean;
   decks: QuestionDeck[];
   activeDeck: QuestionDeck;
   setActiveDeckId: (deckId: string) => void;
   selectDeckByCode: (code: string) => QuestionDeck | null;
-  signIn: (username: string, displayName: string, role: UserRole) => void;
+  registerAccount: (input: {
+    firstName: string;
+    lastName: string;
+    codename: string;
+    password: string;
+    role: UserRole;
+  }) => { ok: boolean; message: string };
+  loginWithCodename: (
+    codename: string,
+    password: string
+  ) => { ok: boolean; message: string };
   signOut: () => void;
+  joinTeacherClass: (
+    classCode: string
+  ) => { ok: boolean; message: string; teacherName?: string };
+  assignments: DeckAssignment[];
+  submissions: AssignmentSubmission[];
+  createAssignment: (input: {
+    deckId: string;
+    title: string;
+    requiredCompletions: number;
+  }) => { ok: boolean; message: string };
+  deleteAssignment: (assignmentId: string) => void;
+  recordAssignmentCompletion: (
+    deckId: string,
+    stats: { answered: number; correct: number }
+  ) => void;
   awardTryckPoints: (
     points: number,
     stats?: { answered?: number; correct?: number; won?: boolean }
@@ -142,6 +190,8 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     null
   );
   const [teacherTreasury, setTeacherTreasury] = useState<number>(0);
+  const [assignments, setAssignments] = useState<DeckAssignment[]>([]);
+  const [submissions, setSubmissions] = useState<AssignmentSubmission[]>([]);
 
   useEffect(() => {
     const rawUsers = loadLocalUsers();
@@ -168,6 +218,12 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       if (rawActiveRoom) setActiveClassRoomCode(rawActiveRoom);
       const rawTreasury = window.localStorage.getItem(TEACHER_TREASURY_KEY);
       if (rawTreasury) setTeacherTreasury(Number(rawTreasury) || 0);
+      const rawAssignments = window.localStorage.getItem(ASSIGNMENTS_KEY);
+      if (rawAssignments)
+        setAssignments(JSON.parse(rawAssignments) as DeckAssignment[]);
+      const rawSubmissions = window.localStorage.getItem(SUBMISSIONS_KEY);
+      if (rawSubmissions)
+        setSubmissions(JSON.parse(rawSubmissions) as AssignmentSubmission[]);
     } catch {
       // ignore
     }
@@ -236,6 +292,8 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     return usersMap[currentUsername] || null;
   }, [currentUsername, usersMap]);
 
+  const allUsers = useMemo(() => Object.values(usersMap), [usersMap]);
+
   const decks = useMemo(() => {
     const byId = new Map<string, QuestionDeck>();
     for (const d of STARTER_DECKS) byId.set(d.id, d);
@@ -260,7 +318,6 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  /** Functional updater prevents stale closures from EVER overwriting saved Tryck Points! */
   const mutateCurrentUser = useCallback(
     (updater: (current: UserProfile) => UserProfile) => {
       const uname = currentUsername || loadCurrentUsername();
@@ -278,22 +335,45 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     [currentUsername]
   );
 
-  const signIn = useCallback(
-    (username: string, displayName: string, role: UserRole) => {
-      const key = username.toLowerCase().trim();
-      if (!key) return;
+  const registerAccount = useCallback(
+    (input: {
+      firstName: string;
+      lastName: string;
+      codename: string;
+      password: string;
+      role: UserRole;
+    }) => {
+      const first = input.firstName.trim();
+      const last = input.lastName.trim();
+      const code = input.codename.trim();
+      const pass = input.password;
+
+      if (!first || !last || !code || pass.length < 3) {
+        return {
+          ok: false,
+          message:
+            "Please enter your First Name, Last Name, a Codename, and a Password (at least 3 characters).",
+        };
+      }
+
+      const key = code.toLowerCase();
+      const stored = loadLocalUsers();
+      if (usersMap[key] || stored[key]) {
+        return {
+          ok: false,
+          message: `The codename "${code}" is already taken! Please pick a unique codename.`,
+        };
+      }
+
+      const profile = createDefaultProfile(
+        code,
+        first,
+        last,
+        pass,
+        input.role
+      );
+
       setUsersMap((prev) => {
-        const stored = prev[key] || loadLocalUsers()[key];
-        const profile: UserProfile = stored
-          ? normalizeProfile(
-              {
-                ...stored,
-                displayName: displayName.trim() || stored.displayName,
-                role,
-              },
-              key
-            )
-          : createDefaultProfile(key, displayName || username, role);
         const next = { ...prev, [key]: profile };
         saveLocalUsers(next);
         syncProfileToSupabase(profile);
@@ -302,14 +382,184 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       setCurrentUsername(key);
       saveCurrentUsername(key);
       setIsAuthModalOpen(false);
+      return { ok: true, message: `Welcome, ${code}!` };
     },
-    []
+    [usersMap]
+  );
+
+  const loginWithCodename = useCallback(
+    (codename: string, password: string) => {
+      const key = codename.trim().toLowerCase();
+      if (!key) {
+        return { ok: false, message: "Please enter your Codename." };
+      }
+      const existing = usersMap[key] || loadLocalUsers()[key];
+      if (!existing) {
+        return {
+          ok: false,
+          message: `No account found with codename "${codename.trim()}". Switch to Create Account to sign up!`,
+        };
+      }
+      const normalized = normalizeProfile(existing, key);
+      // Allow legacy accounts (created before passwords) to set their password on login, otherwise verify hash
+      if (
+        normalized.passwordHash &&
+        normalized.passwordHash !== simpleHashPassword(password)
+      ) {
+        return { ok: false, message: "Incorrect password. Please try again." };
+      }
+      if (!normalized.passwordHash && password) {
+        normalized.passwordHash = simpleHashPassword(password);
+        setUsersMap((prev) => {
+          const next = { ...prev, [key]: normalized };
+          saveLocalUsers(next);
+          return next;
+        });
+      }
+      setCurrentUsername(key);
+      saveCurrentUsername(key);
+      setIsAuthModalOpen(false);
+      return { ok: true, message: `Welcome back, ${normalized.codename}!` };
+    },
+    [usersMap]
   );
 
   const signOut = useCallback(() => {
     setCurrentUsername(null);
     saveCurrentUsername(null);
   }, []);
+
+  const joinTeacherClass = useCallback(
+    (classCode: string) => {
+      if (!user) {
+        setIsAuthModalOpen(true);
+        return { ok: false, message: "Sign in first to join your teacher's class!" };
+      }
+      const norm = classCode.trim().toUpperCase();
+      const teacher = Object.values(usersMap).find(
+        (u) =>
+          u.role === "teacher" &&
+          u.teacherClassCode?.toUpperCase() === norm
+      );
+      if (!teacher) {
+        return {
+          ok: false,
+          message: `No teacher class found with code "${norm}". Ask Mr. Entous for his Classroom Code!`,
+        };
+      }
+      mutateCurrentUser((cur) => ({
+        ...cur,
+        joinedClassCodes: cur.joinedClassCodes.includes(norm)
+          ? cur.joinedClassCodes
+          : [...cur.joinedClassCodes, norm],
+      }));
+      const tName =
+        `${teacher.firstName} ${teacher.lastName}`.trim() || teacher.codename;
+      return {
+        ok: true,
+        message: `Joined ${tName}'s Class (${norm})! Check your Assigned Practices below.`,
+        teacherName: tName,
+      };
+    },
+    [user, usersMap, mutateCurrentUser]
+  );
+
+  const createAssignment = useCallback(
+    (input: {
+      deckId: string;
+      title: string;
+      requiredCompletions: number;
+    }) => {
+      if (!user || user.role !== "teacher" || !user.teacherClassCode) {
+        return { ok: false, message: "Only a signed-in Teacher can assign decks." };
+      }
+      const assignment: DeckAssignment = {
+        id: `asgn-${Date.now()}`,
+        teacherClassCode: user.teacherClassCode,
+        teacherName:
+          `${user.firstName} ${user.lastName}`.trim() || user.codename,
+        deckId: input.deckId,
+        title: input.title.trim() || "Assigned Practice",
+        requiredCompletions: Math.max(1, input.requiredCompletions),
+        createdAt: new Date().toISOString(),
+      };
+      setAssignments((prev) => {
+        const next = [assignment, ...prev];
+        try {
+          window.localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return {
+        ok: true,
+        message: `Assigned "${assignment.title}" (${assignment.requiredCompletions}× required) to class ${user.teacherClassCode}!`,
+      };
+    },
+    [user]
+  );
+
+  const deleteAssignment = useCallback((assignmentId: string) => {
+    setAssignments((prev) => {
+      const next = prev.filter((a) => a.id !== assignmentId);
+      try {
+        window.localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const recordAssignmentCompletion = useCallback(
+    (deckId: string, stats: { answered: number; correct: number }) => {
+      if (!user) return;
+      const matchingAssignments = assignments.filter(
+        (a) =>
+          a.deckId === deckId &&
+          (user.joinedClassCodes.includes(a.teacherClassCode) ||
+            user.teacherClassCode === a.teacherClassCode)
+      );
+      if (matchingAssignments.length === 0) return;
+
+      setSubmissions((prev) => {
+        const next = [...prev];
+        for (const asgn of matchingAssignments) {
+          const idx = next.findIndex(
+            (s) =>
+              s.assignmentId === asgn.id &&
+              s.studentCodename.toLowerCase() === user.username
+          );
+          if (idx !== -1) {
+            next[idx] = {
+              ...next[idx],
+              completions: next[idx].completions + 1,
+              questionsAnswered: next[idx].questionsAnswered + stats.answered,
+              questionsCorrect: next[idx].questionsCorrect + stats.correct,
+              lastPlayedAt: new Date().toISOString(),
+            };
+          } else {
+            next.push({
+              assignmentId: asgn.id,
+              studentCodename: user.codename,
+              completions: 1,
+              questionsAnswered: stats.answered,
+              questionsCorrect: stats.correct,
+              lastPlayedAt: new Date().toISOString(),
+            });
+          }
+        }
+        try {
+          window.localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [user, assignments]
+  );
 
   const setActiveDeckId = useCallback((deckId: string) => {
     setActiveDeckIdState(deckId);
@@ -342,7 +592,6 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         gamesWon: cur.gamesWon + (stats?.won ? 1 : 0),
       }));
 
-      // Also update score in active Classroom Room if joined!
       if (activeClassRoomCode && (points > 0 || (stats?.correct || 0) > 0)) {
         const uname = currentUsername || loadCurrentUsername();
         if (!uname) return;
@@ -514,10 +763,16 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
 
   const claimTeacherTreasury = useCallback(() => {
     if (!user || user.role !== "teacher") {
-      return { ok: false, message: "Only a signed-in Teacher can claim the treasury." };
+      return {
+        ok: false,
+        message: "Only a signed-in Teacher can claim the treasury.",
+      };
     }
     if (teacherTreasury <= 0) {
-      return { ok: false, message: "No donated Tryck Points in the treasury yet." };
+      return {
+        ok: false,
+        message: "No donated Tryck Points in the treasury yet.",
+      };
     }
     const amt = teacherTreasury;
     mutateCurrentUser((cur) => ({
@@ -655,10 +910,10 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       const sorted = [...target.participants].sort((a, b) => b.score - a.score);
       const winner = sorted[0];
 
-      // Award Tryck Points to the current winner!
       if (winner) {
         setUsersMap((prev) => {
-          const existing = prev[winner.username] || loadLocalUsers()[winner.username];
+          const existing =
+            prev[winner.username] || loadLocalUsers()[winner.username];
           if (!existing) return prev;
           const updated: UserProfile = {
             ...normalizeProfile(existing, winner.username),
@@ -719,14 +974,22 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     <ArcadeContext.Provider
       value={{
         user,
+        allUsers,
         isHydrated,
         isCloudEnabled: isSupabaseConfigured,
         decks,
         activeDeck,
         setActiveDeckId,
         selectDeckByCode,
-        signIn,
+        registerAccount,
+        loginWithCodename,
         signOut,
+        joinTeacherClass,
+        assignments,
+        submissions,
+        createAssignment,
+        deleteAssignment,
+        recordAssignmentCompletion,
         awardTryckPoints,
         buyCosmetic,
         equipCosmetic,

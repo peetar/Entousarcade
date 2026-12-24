@@ -38,6 +38,7 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
   const {
     activeDeck,
     awardTryckPoints,
+    recordAssignmentCompletion,
     user,
     openAuthModal,
     activeClassRoom,
@@ -92,6 +93,10 @@ export function GameShell({ game, children, onReset }: GameShellProps) {
     const bonus = won ? game.winBonusPoints : 10;
     setSessionPoints((p) => p + bonus);
     awardTryckPoints(bonus, { won });
+    recordAssignmentCompletion(activeDeck.id, {
+      answered: answeredCount,
+      correct: correctCount,
+    });
     setEndBanner({ won, summary, bonus });
   };
 

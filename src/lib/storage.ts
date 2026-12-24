@@ -1,5 +1,6 @@
 import { DEFAULT_EQUIPPED } from "@/data/cosmetics";
 import { STARTER_DECKS } from "@/data/starterDecks";
+import { generateShortCode } from "@/lib/seededRandom";
 import { getSupabaseClient } from "@/lib/supabase";
 import { QuestionDeck, UserProfile, UserRole } from "@/types";
 
@@ -8,17 +9,38 @@ const CURRENT_USER_KEY = "entous_arcade_current_user_v1";
 const CUSTOM_DECKS_KEY = "entous_arcade_custom_decks_v1";
 const ACTIVE_DECK_KEY = "entous_arcade_active_deck_v1";
 
+export function simpleHashPassword(raw: string): string {
+  // Lightweight deterministic hash for local classroom accounts
+  let h = 5381;
+  for (let i = 0; i < raw.length; i++) {
+    h = (h * 33) ^ raw.charCodeAt(i);
+  }
+  return `h_${(h >>> 0).toString(36)}`;
+}
+
 export function createDefaultProfile(
-  username: string,
-  displayName: string,
+  codename: string,
+  firstName: string,
+  lastName: string,
+  password: string,
   role: UserRole = "student"
 ): UserProfile {
+  const cleanCode = codename.trim();
+  const key = cleanCode.toLowerCase();
+  const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
   return {
-    id: `local-${username.toLowerCase().replace(/[^a-z0-9]/g, "")}-${Date.now()}`,
-    username: username.toLowerCase().trim(),
-    displayName: displayName.trim() || username,
+    id: `local-${key.replace(/[^a-z0-9]/g, "")}-${Date.now()}`,
+    username: key,
+    codename: cleanCode,
+    firstName: firstName.trim() || cleanCode,
+    lastName: lastName.trim(),
+    passwordHash: simpleHashPassword(password),
+    displayName: cleanCode || fullName,
     role,
-    tryckPoints: role === "teacher" ? 500 : 100, // Starter Tryck Points so students can explore!
+    teacherClassCode:
+      role === "teacher" ? generateShortCode("CLASS") : undefined,
+    joinedClassCodes: [],
+    tryckPoints: role === "teacher" ? 500 : 100,
     totalCorrect: 0,
     totalAnswered: 0,
     gamesWon: 0,
