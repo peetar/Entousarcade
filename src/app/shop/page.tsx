@@ -30,11 +30,14 @@ export default function CheckoutStationPage() {
     equipCosmetic,
     buyExpansion,
     hasExpansion,
-    teacherTreasury,
+    myTeacher,
     donateToTeacher,
-    claimTeacherTreasury,
     openAuthModal,
   } = useArcade();
+
+  const teacherDisplayName = myTeacher
+    ? `${myTeacher.firstName} ${myTeacher.lastName}`.trim() || myTeacher.codename
+    : null;
 
   const [filter, setFilter] = useState<CosmeticCategory | "all" | "expansions">(
     "all"
@@ -116,7 +119,7 @@ export default function CheckoutStationPage() {
         </div>
       </div>
 
-      {/* Teacher Donation Box */}
+      {/* Direct Teacher Donation Box */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/25 px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300">
@@ -124,42 +127,36 @@ export default function CheckoutStationPage() {
           </div>
           <div>
             <h2 className="text-sm font-extrabold text-white">
-              Mr. Entous&apos;s Class Treasury ({teacherTreasury} Tryck Pts)
+              {teacherDisplayName
+                ? `Donate Tryck Points to ${teacherDisplayName}`
+                : "Donate Tryck Points to Your Teacher"}
             </h2>
             <p className="text-xs text-slate-300">
-              Students can donate Tryck Points to help Mr. Entous unlock extra
-              card decks, expansions, or reward prizes for the class!
+              {teacherDisplayName
+                ? `Points go straight into ${teacherDisplayName}'s account (${myTeacher?.tryckPoints ?? 0} Tryck Pts) so they can unlock class decks & expansions!`
+                : "Join your teacher's class using their Classroom Code on the Hub so donations go straight to their account."}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {[25, 50, 100].map((amt) => (
-            <button
-              key={amt}
-              type="button"
-              onClick={() => {
-                const res = donateToTeacher(amt);
-                showToast(res.ok, res.message);
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 hover:bg-emerald-500/25"
-            >
-              <Gift className="h-3.5 w-3.5" />
-              Donate {amt}
-            </button>
-          ))}
-          {user?.role === "teacher" && teacherTreasury > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const res = claimTeacherTreasury();
-                showToast(res.ok, res.message);
-              }}
-              className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-400"
-            >
-              Claim {teacherTreasury} Pts
-            </button>
-          )}
-        </div>
+        {user?.role !== "teacher" && (
+          <div className="flex flex-wrap items-center gap-2">
+            {[25, 50, 100].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                disabled={!myTeacher}
+                onClick={() => {
+                  const res = donateToTeacher(amt);
+                  showToast(res.ok, res.message);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                Donate {amt}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {toast && (

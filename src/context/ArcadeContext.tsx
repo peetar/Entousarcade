@@ -145,9 +145,8 @@ interface ArcadeContextValue {
   getEquippedCosmetic: (category: CosmeticCategory) => CosmeticItem;
   buyExpansion: (expansionId: string) => { ok: boolean; message: string };
   hasExpansion: (expansionId: string) => boolean;
-  teacherTreasury: number;
+  myTeacher: UserProfile | null;
   donateToTeacher: (amount: number) => { ok: boolean; message: string };
-  claimTeacherTreasury: () => { ok: boolean; message: string };
   classRooms: ClassRoom[];
   activeClassRoom: ClassRoom | null;
   createClassRoom: (opts: {
@@ -189,7 +188,6 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
   const [activeClassRoomCode, setActiveClassRoomCode] = useState<string | null>(
     null
   );
-  const [teacherTreasury, setTeacherTreasury] = useState<number>(0);
   const [assignments, setAssignments] = useState<DeckAssignment[]>([]);
   const [submissions, setSubmissions] = useState<AssignmentSubmission[]>([]);
 
@@ -216,8 +214,6 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
       if (rawRooms) setClassRooms(JSON.parse(rawRooms) as ClassRoom[]);
       const rawActiveRoom = window.localStorage.getItem(ACTIVE_CLASSROOM_KEY);
       if (rawActiveRoom) setActiveClassRoomCode(rawActiveRoom);
-      const rawTreasury = window.localStorage.getItem(TEACHER_TREASURY_KEY);
-      if (rawTreasury) setTeacherTreasury(Number(rawTreasury) || 0);
       const rawAssignments = window.localStorage.getItem(ASSIGNMENTS_KEY);
       if (rawAssignments)
         setAssignments(JSON.parse(rawAssignments) as DeckAssignment[]);
@@ -731,62 +727,75 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
     [user]
   );
 
+  const myTeacher = useMemo(() => {
+    const teachers = Object.values(usersMap).filter((u) => u.role === "teacher");
+    if (user?.joinedClassCodes?.length) {
+      const matched = teachers.find(
+        (t) =>
+          t.teacherClassCode &&
+          user.joinedClassCodes.includes(t.teacherClassCode.toUpperCase())
+      );
+      if (matched) return matched;
+    }
+    return teachers[0] || null;
+  }, [usersMap, user]);
+
   const donateToTeacher = useCallback(
     (amount: number) => {
       if (!user) {
         setIsAuthModalOpen(true);
         return { ok: false, message: "Sign in first to donate!" };
       }
+      if (!myTeacher) {
+        return {
+          ok: false,
+          message:
+            "Join your teacher's class using their Classroom Code first so Tryck Points go straight to their account!",
+        };
+      }
+      if (myTeacher.username === user.username) {
+        return { ok: false, message: "You can't donate to your own account!" };
+      }
       if (amount <= 0 || user.tryckPoints < amount) {
         return { ok: false, message: "Not enough Tryck Points to donate." };
       }
-      mutateCurrentUser((cur) => ({
-        ...cur,
-        tryckPoints: cur.tryckPoints - amount,
-      }));
-      setTeacherTreasury((prev) => {
-        const next = prev + amount;
-        try {
-          window.localStorage.setItem(TEACHER_TREASURY_KEY, String(next));
-        } catch {
-          // ignore
-        }
+
+      const teacherName =
+        `${myTeacher.firstName} ${myTeacher.lastName}`.trim() ||
+        myTeacher.codename;
+
+      setUsersMap((prev) => {
+        const stuBase = prev[user.username] || loadLocalUsers()[user.username];
+        const teachBase =
+          prev[myTeacher.username] || loadLocalUsers()[myTeacher.username];
+        if (!stuBase || !teachBase) return prev;
+
+        const updatedStu: UserProfile = {
+          ...normalizeProfile(stuBase, user.username),
+          tryckPoints: Math.max(0, stuBase.tryckPoints - amount),
+        };
+        const updatedTeach: UserProfile = {
+          ...normalizeProfile(teachBase, myTeacher.username),
+          tryckPoints: teachBase.tryckPoints + amount,
+        };
+        const next = {
+          ...prev,
+          [user.username]: updatedStu,
+          [myTeacher.username]: updatedTeach,
+        };
+        saveLocalUsers(next);
+        syncProfileToSupabase(updatedStu);
+        syncProfileToSupabase(updatedTeach);
         return next;
       });
+
       return {
         ok: true,
-        message: `Donated ${amount} Tryck Points to Mr. Entous's Class Treasury!`,
+        message: `Sent ${amount} Tryck Points directly to ${teacherName}'s account!`,
       };
     },
-    [user, mutateCurrentUser]
+    [user, myTeacher]
   );
-
-  const claimTeacherTreasury = useCallback(() => {
-    if (!user || user.role !== "teacher") {
-      return {
-        ok: false,
-        message: "Only a signed-in Teacher can claim the treasury.",
-      };
-    }
-    if (teacherTreasury <= 0) {
-      return {
-        ok: false,
-        message: "No donated Tryck Points in the treasury yet.",
-      };
-    }
-    const amt = teacherTreasury;
-    mutateCurrentUser((cur) => ({
-      ...cur,
-      tryckPoints: cur.tryckPoints + amt,
-    }));
-    setTeacherTreasury(0);
-    try {
-      window.localStorage.setItem(TEACHER_TREASURY_KEY, "0");
-    } catch {
-      // ignore
-    }
-    return { ok: true, message: `Claimed ${amt} donated Tryck Points!` };
-  }, [user, teacherTreasury, mutateCurrentUser]);
 
   const createClassRoom = useCallback(
     (opts: {
@@ -996,9 +1005,8 @@ export function ArcadeProvider({ children }: { children: React.ReactNode }) {
         getEquippedCosmetic,
         buyExpansion,
         hasExpansion,
-        teacherTreasury,
+        myTeacher,
         donateToTeacher,
-        claimTeacherTreasury,
         classRooms,
         activeClassRoom,
         createClassRoom,
